@@ -25,8 +25,8 @@ function Wait-Health($port, $seconds) {
   return $false
 }
 
-$a = Start-Process -FilePath $exe -ArgumentList @("-name","Alpha","-web-port","18787","-data","$root\a","-no-browser","-exit-after","120") -PassThru
-$b = Start-Process -FilePath $exe -ArgumentList @("-name","Beta","-web-port","18788","-data","$root\b","-no-browser","-exit-after","120") -PassThru
+$a = Start-Process -FilePath $exe -ArgumentList @("-name","Alpha","-web-port","18787","-data","$root\a","-no-browser","-exit-after","120","-listen","on") -PassThru
+$b = Start-Process -FilePath $exe -ArgumentList @("-name","Beta","-web-port","18788","-data","$root\b","-no-browser","-exit-after","120","-listen","on") -PassThru
 Write-Host "Inditva: A=$($a.Id) B=$($b.Id)"
 
 try {

@@ -6,6 +6,7 @@ import (
 
 	"pathforge/internal/config"
 	"pathforge/internal/discovery"
+	"pathforge/internal/firewall"
 	"pathforge/internal/proto"
 )
 
@@ -109,6 +110,10 @@ type StateView struct {
 	GamesDir     string              `json:"games_dir"`
 	Logs         []LogLine           `json:"logs"`
 	Warning      string              `json:"warning"`
+	ListenOn     bool                `json:"listen_on"`
+	ListenNote   string              `json:"listen_note"`
+	Firewall     string              `json:"firewall"`
+	FirewallText string              `json:"firewall_text"`
 }
 
 // Snapshot összeállítja a webes állapotképet az adott admin tokennel.
@@ -211,7 +216,8 @@ func (a *App) Snapshot(token string) StateView {
 	if len(routes) > 40 {
 		routes = routes[:40]
 	}
-	return StateView{
+	listenOn, listenNote, fw := a.ListenInfo()
+	sv := StateView{
 		Version: config.Version, Name: name, Hostname: a.Hostname, OS: a.OSName, OSVersion: a.OSVersion,
 		IPs: append([]string(nil), a.IPs...), PublicIP: publicIP, PublicUDP: publicUDP, STUNStatus: stunStatus,
 		TCPPort: tcpPort, QUICPort: quicPort, WebPort: webPort, Room: room,
@@ -220,9 +226,54 @@ func (a *App) Snapshot(token string) StateView {
 		Games: a.GameViews(), Running: running, Remotes: remotes, Files: files, Downloads: downloads,
 		Hints: hints, Routes: routes, Blocked: blocked,
 		DownloadsDir: a.Paths.Downloads, SavesDir: a.Paths.SavesRoot, GamesDir: a.Paths.GamesDir,
-		Logs:    logs,
-		Warning: "AI-val készült szoftver – LAN-on, saját felelősségre használd.",
+		Logs:         logs,
+		Warning:      "AI-val készült szoftver – LAN-on, saját felelősségre használd.",
+		ListenOn:     listenOn,
+		ListenNote:   listenNote,
+		Firewall:     fw,
+		FirewallText: firewall.Describe(firewall.Status(fw)),
 	}
+	// A nil slice a JSON-ban null lenne, a felület viszont .length-et olvas rajta.
+	if sv.IPs == nil {
+		sv.IPs = []string{}
+	}
+	if sv.Methods == nil {
+		sv.Methods = []string{}
+	}
+	if sv.Peers == nil {
+		sv.Peers = []PeerView{}
+	}
+	if sv.Chat == nil {
+		sv.Chat = []proto.ChatMessage{}
+	}
+	if sv.Games == nil {
+		sv.Games = []GameView{}
+	}
+	if sv.Running == nil {
+		sv.Running = []RunningGameView{}
+	}
+	if sv.Remotes == nil {
+		sv.Remotes = []proto.GameInfo{}
+	}
+	if sv.Files == nil {
+		sv.Files = []FileRecord{}
+	}
+	if sv.Downloads == nil {
+		sv.Downloads = []DownloadJob{}
+	}
+	if sv.Hints == nil {
+		sv.Hints = []HintView{}
+	}
+	if sv.Routes == nil {
+		sv.Routes = []proto.Route{}
+	}
+	if sv.Blocked == nil {
+		sv.Blocked = []BlockedView{}
+	}
+	if sv.Logs == nil {
+		sv.Logs = []LogLine{}
+	}
+	return sv
 }
 
 // PeerNameLocked a már megszerzett zár mellett olvasható névfeloldás.

@@ -80,6 +80,7 @@ func New(a *app.App, port int) (*Server, error) {
 	mux.HandleFunc("/api/games/download", s.handleDownload)
 	mux.HandleFunc("/api/admin/login", s.handleAdminLogin)
 	mux.HandleFunc("/api/admin/logout", s.handleAdminLogout)
+	mux.HandleFunc("/api/network/start", s.handleNetworkStart)
 	mux.HandleFunc("/api/admin/kick", s.handleKick)
 	mux.HandleFunc("/api/admin/restart", s.handleRestart)
 	mux.HandleFunc("/api/admin/role", s.handleRole)
@@ -421,6 +422,24 @@ func (s *Server) handleAdminLogout(w http.ResponseWriter, r *http.Request) {
 	s.app.AdminLogout(s.token(r))
 	http.SetCookie(w, &http.Cookie{Name: "pf_admin", Value: "", Path: "/", MaxAge: -1})
 	writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true})
+}
+
+// handleNetworkStart bekapcsolja a hálózati fogadást. Erre akkor van szükség,
+// ha a program passzív módban indult, mert a tűzfal nem engedte a portot.
+// Nem kér és nem is ad rendszergazdai jogot: a Windows saját engedélykérése
+// ettől függetlenül megjelenhet, de annak elutasítása nem állítja le a programot.
+func (s *Server) handleNetworkStart(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if err := s.app.EnableNetwork(); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"ok": true, "state": s.app.Snapshot(s.token(r)),
+	})
 }
 
 func (s *Server) handleKick(w http.ResponseWriter, r *http.Request) {

@@ -16,6 +16,7 @@ import (
 	"pathforge/internal/app"
 	"pathforge/internal/config"
 	"pathforge/internal/elevate"
+	"pathforge/internal/firewall"
 	"pathforge/internal/web"
 )
 
@@ -28,7 +29,8 @@ func main() {
 		noBrowser = flag.Bool("no-browser", false, "ne nyissa meg a böngészőt")
 		exitAfter = flag.Int("exit-after", 0, "automatikus leállás másodpercek múlva (teszthez)")
 		version   = flag.Bool("version", false, "verzió kiírása")
-		firewall  = flag.Bool("fix-firewall", false, "tűzfal szabály hozzáadása (egyszeri, UAC-t kérhet)")
+		fixFW     = flag.Bool("fix-firewall", false, "tűzfal szabály hozzáadása (egyszeri, UAC-t kérhet)")
+		listen    = flag.String("listen", "auto", "hálózati fogadás: auto|on|off")
 	)
 	flag.Parse()
 
@@ -37,7 +39,7 @@ func main() {
 		return
 	}
 
-	if *firewall {
+	if *fixFW {
 		exe, err := os.Executable()
 		if err != nil {
 			fatal(err)
@@ -61,6 +63,28 @@ func main() {
 
 	if err := app.InitGameAssets(a.Paths.GamesDir); err != nil {
 		a.Publish("toast", "games", "A games mappa előkészítése részben sikertelen: "+err.Error())
+	}
+
+	// A program soha nem kér rendszergazdai jogot. Ha a Windows tűzfal nem
+	// engedte a bejövő forgalmat, passzív módban indul, és semmilyen portot
+	// nem nyit - így a rendszer sem kér engedélyt.
+	self, _ := os.Executable()
+	fw := firewall.Inspect(self)
+	mode := strings.ToLower(strings.TrimSpace(*listen))
+	switch mode {
+	case "off":
+		a.SetListen(false, "A hálózati mód ki van kapcsolva (-listen=off).", string(fw))
+	case "on":
+		a.SetListen(true, "", string(fw))
+	default:
+		switch fw {
+		case firewall.Allowed, firewall.Disabled:
+			a.SetListen(true, "", string(fw))
+		case firewall.Blocked:
+			a.SetListen(false, "A Windows tűzfal tiltja a bejövő forgalmat ehhez a programhoz.", string(fw))
+		default:
+			a.SetListen(false, "A Windows tűzfal még nem engedélyezte a bejövő forgalmat. A felületen bekapcsolhatod a hálózati módot.", string(fw))
+		}
 	}
 
 	if err := a.StartNetwork(); err != nil {

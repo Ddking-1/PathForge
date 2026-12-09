@@ -66,19 +66,41 @@
   }
 
   async function refresh() {
+    let data;
     try {
-      const data = await api("/api/state");
-      render(data);
+      data = await api("/api/state");
     } catch (err) {
       $("#net-dot").className = "dot off";
       $("#net-state").textContent = "A helyi API nem elérhető";
+      console.error("[api]", err);
+      return;
+    }
+    try {
+      render(data);
+    } catch (err) {
+      // A megjelenítési hiba nem jelenti azt, hogy az API nem elérhető.
+      console.error("[render]", err);
+      $("#net-dot").className = "dot off";
+      $("#net-state").textContent = "Megjelenítési hiba";
     }
   }
 
+  function arr(v) { return Array.isArray(v) ? v : []; }
+
   /* ---------------- render ---------------- */
 
-  function render(data) {
+  function render(input) {
+    // A Go nil szeleteket null-ként küldhet; a felület mindig tömböt vár.
+    const data = Object.assign({}, input, {
+      ips: arr(input.ips), methods: arr(input.methods), peers: arr(input.peers),
+      chat: arr(input.chat), games: arr(input.games), running: arr(input.running),
+      remote_games: arr(input.remote_games), files: arr(input.files),
+      downloads: arr(input.downloads), hints: arr(input.hints),
+      routes: arr(input.routes), blocked: arr(input.blocked), logs: arr(input.logs),
+      discovery: input.discovery || {},
+    });
     state.data = data;
+    renderNetBanner(data);
     const name = data.name || "";
     $("#gate").classList.toggle("hidden", !!name);
     if (!name) {
@@ -89,8 +111,10 @@
     const connected = data.peers.filter(p => p.connected).length;
     $("#net-state").textContent = connected > 0
       ? connected + " peer kapcsolódva"
-      : (data.discovery && data.discovery.running ? "Keresés a hálózaton…" : "Felderítés indul…");
-    $("#user-chip").title = data.hostname + " · " + (data.ips || []).join(", ");
+      : (data.listen_on === false
+        ? "Passzív mód"
+        : (data.discovery && data.discovery.running ? "Keresés a hálózaton…" : "Felderítés indul…"));
+    $("#user-chip").title = data.hostname + " · " + data.ips.join(", ");
 
     renderOverview(data);
     renderPeers(data);
@@ -103,6 +127,16 @@
     renderBadges(data);
   }
 
+  function renderNetBanner(d) {
+    const banner = $("#net-banner");
+    if (!banner) return;
+    const off = d.listen_on === false;
+    banner.classList.toggle("hidden", !off);
+    if (off) {
+      $("#net-banner-text").textContent = d.listen_note || d.firewall_text || "";
+    }
+  }
+
   function renderBadges(data) {
     $("#games-badge").textContent = String(data.running.length || 0);
     $("#chat-badge").textContent = String(data.chat.length || 0);
@@ -113,9 +147,11 @@
     $("#my-name").textContent = d.name || "–";
     $("#my-host").textContent = d.hostname || "–";
     $("#my-os").textContent = (d.os || "") + " " + (d.os_version || "");
-    $("#my-ips").textContent = (d.ips || []).join(", ") || "–";
+    $("#my-ips").textContent = d.ips.join(", ") || "–";
     $("#my-public").textContent = d.public_ip ? d.public_ip + (d.public_udp ? ":" + d.public_udp : "") : "nincs (STUN)";
-    $("#my-ports").textContent = "TCP " + d.tcp_port + " · QUIC " + (d.quic_port || "–") + " · Web " + d.web_port;
+    $("#my-ports").textContent = d.listen_on === false
+      ? "passzív mód (nincs figyelő port)"
+      : "TCP " + d.tcp_port + " · QUIC " + (d.quic_port || "–") + " · Web " + d.web_port;
     $("#room").textContent = d.room || "lan";
     $("#peer-count").textContent = String(d.peers.filter(p => p.connected).length) + " / " + String(d.peers.length);
     $("#stun").textContent = d.stun_status || "–";
@@ -357,6 +393,20 @@
 
   $("#admin-open").addEventListener("click", () => {
     document.querySelector('.tab[data-tab="admin"]').click();
+  });
+
+  $("#net-enable").addEventListener("click", async () => {
+    const btn = $("#net-enable");
+    btn.disabled = true;
+    try {
+      const res = await api("/api/network/start", { method: "POST" });
+      if (res && res.state) render(res.state);
+      toast("Hálózati mód bekapcsolva.");
+    } catch (err) {
+      toast("Nem sikerült: " + err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
   });
 
   $("#hint-form").addEventListener("submit", async (e) => {

@@ -190,6 +190,12 @@ type App struct {
 	bytesRx  atomic.Int64
 	active   atomic.Value
 	burstEnd atomic.Bool
+
+	netMu      sync.Mutex
+	listenOn   bool
+	listenNote string
+	fwStatus   string
+	netStarted bool
 }
 
 // New inicializálja az alkalmazást, de még nem indít hálózatot.

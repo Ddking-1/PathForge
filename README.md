@@ -8,6 +8,13 @@ Portable, zero-config LAN mesh: discovery, encrypted chat, file transfer and an 
 
 ---
 
+## Letöltés
+
+- **GitHub release (v1.0.2)**: <https://github.com/Ddking-1/PathForge/releases/latest> – `PathForge_LAN_Pack.zip`
+- **Tükör (regisztráció nélkül)**: <https://github.com/Ddking-1/PathForge/releases/latest> leírásában, a „Tükör-letöltés" sorban (a ZIP MD5-e ott is szerepel).
+
+---
+
 ## Magyar
 
 ### Mi ez?
@@ -37,6 +44,15 @@ A PathForge egyetlen `PathForge.exe`, ami elindulás után megnyit egy helyi web
 - Az admin felület privát kulccsal érhető el (a kulcs nem része a forrásnak vagy a dokumentációnak).
 - A program futtatásához **nem kell Windows adminisztrátori jog (UAC)**: normál felhasználóként indul, és csak a saját profil mappáiba ír (`%LOCALAPPDATA%`, `%USERPROFILE%\Saved Games`, `%USERPROFILE%\Downloads`).
 - A token 4 óráig érvényes; IP-nként percenként 6 hibás próbálkozás engedett.
+
+### Hálózati mód és tűzfal (Windows admin nélkül)
+
+A program induláskor kiolvassa a Windows tűzfal szabályait (registry, admin jog nélkül), és csak akkor nyit figyelő portot, ha a bejövő forgalom már engedélyezett ehhez az exe-hez. Ha nincs engedély (vagy tiltó szabály van), **passzív módban** indul: nem nyit portot, nem kér UAC-t, a felület és a helyi funkciók továbbra is működnek. A felület tetején megjelenő sávon a **Hálózati mód bekapcsolása** gombbal lehet portot nyitni; ha a Windows ilyenkor engedélyt kér és elutasítod, a program nem áll le, csak passzív marad.
+
+- `-listen auto` (alap): a tűzfal-státusz dönt.
+- `-listen on`: mindenképp megpróbál figyelő portot nyitni.
+- `-listen off`: soha nem nyit portot.
+- `-fix-firewall`: opcionális, egyszeri UAC-os segéd, ami allow szabályt ad az exe-hez. Nem kötelező.
 
 ### Játékok
 
@@ -77,6 +93,7 @@ A single portable Windows executable that discovers other PathForge instances on
 - **Transport**: TLS 1.3 + yamux, Ed25519 identity, TOFU pinning.
 - **Admin**: the admin panel is available with a private key (the key is not part of the source or the docs). 4-hour tokens, 6 failed attempts/minute/IP, kick blocks a peer for 5 minutes.
 - **No Windows admin needed**: the app runs as a normal user (no UAC prompt) and only writes to your own profile folders (`%LOCALAPPDATA%`, `%USERPROFILE%\Saved Games`, `%USERPROFILE%\Downloads`).
+- **Firewall-aware**: it reads the Windows firewall rules (no admin rights) and only opens a listening port when inbound traffic is already allowed for this exe. Otherwise it starts in **passive mode** (no port, no UAC prompt); the banner button "Hálózati mód bekapcsolása" opens the port later. `-listen auto|on|off` overrides this; rejecting a UAC prompt never stops the app.
 - **Files**: received files go to `%USERPROFILE%\Downloads\PathForge`.
 - **Games**: saves are redirected to `%USERPROFILE%\Saved Games\PathForge_Saves\<Game>`; `games\` stays clean.
 - **Limitations**: Zero-K requires its own account; auto-join for Hedgewars/Armagetron/Wesnoth/OpenRA is best-effort and untested.

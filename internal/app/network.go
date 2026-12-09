@@ -12,8 +12,62 @@ import (
 	"pathforge/internal/stun"
 )
 
+// SetListen beállítja, hogy induljon-e hálózati fogadás, és miért nem.
+// A program soha nem kér rendszergazdai jogot: ha a tűzfal nem engedi,
+// egyszerűen passzív módban marad.
+func (a *App) SetListen(on bool, note, fw string) {
+	a.netMu.Lock()
+	a.listenOn = on
+	a.listenNote = note
+	if fw != "" {
+		a.fwStatus = fw
+	}
+	a.netMu.Unlock()
+}
+
+// ListenInfo visszaadja a hálózati mód állapotát.
+func (a *App) ListenInfo() (on bool, note, fw string) {
+	a.netMu.Lock()
+	defer a.netMu.Unlock()
+	return a.listenOn, a.listenNote, a.fwStatus
+}
+
+// EnableNetwork bekapcsolja a hálózati fogadást (a felület gombjára).
+// Ha a Windows engedélyt kér, azt a rendszer mutatja; elutasítás esetén
+// a program továbbra is fut, csak peer kapcsolat nem lesz.
+func (a *App) EnableNetwork() error {
+	a.netMu.Lock()
+	a.listenOn = true
+	a.listenNote = ""
+	a.netMu.Unlock()
+	return a.StartNetwork()
+}
+
 // StartNetwork elindítja a TCP/QUIC fogadást, a felderítést, a STUN-t és a keresőmotort.
+// Passzív módban (a tűzfal nem engedi) azonnal visszatér, és semmilyen portot nem nyit.
 func (a *App) StartNetwork() error {
+	a.netMu.Lock()
+	if !a.listenOn {
+		a.netMu.Unlock()
+		return nil
+	}
+	if a.netStarted {
+		a.netMu.Unlock()
+		return nil
+	}
+	a.netMu.Unlock()
+
+	if err := a.listen(); err != nil {
+		return err
+	}
+	a.netMu.Lock()
+	a.netStarted = true
+	a.netMu.Unlock()
+	return nil
+}
+
+// listen a tényleges portnyitás és a felderítés indítása.
+func (a *App) listen() error {
 	a.mu.RLock()
 	tcpWanted := a.Cfg.TCPPort
 	a.mu.RUnlock()
