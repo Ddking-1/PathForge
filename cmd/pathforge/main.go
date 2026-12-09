@@ -15,6 +15,7 @@ import (
 
 	"pathforge/internal/app"
 	"pathforge/internal/config"
+	"pathforge/internal/elevate"
 	"pathforge/internal/web"
 )
 
@@ -27,11 +28,25 @@ func main() {
 		noBrowser = flag.Bool("no-browser", false, "ne nyissa meg a böngészőt")
 		exitAfter = flag.Int("exit-after", 0, "automatikus leállás másodpercek múlva (teszthez)")
 		version   = flag.Bool("version", false, "verzió kiírása")
+		firewall  = flag.Bool("fix-firewall", false, "tűzfal szabály hozzáadása (egyszeri, UAC-t kérhet)")
 	)
 	flag.Parse()
 
 	if *version {
 		fmt.Printf("PathForge %s (%s/%s)\n", config.Version, runtime.GOOS, runtime.GOARCH)
+		return
+	}
+
+	if *firewall {
+		exe, err := os.Executable()
+		if err != nil {
+			fatal(err)
+		}
+		if err := elevate.FixFirewall(exe); err != nil {
+			fmt.Println("Tűzfal:", err)
+			os.Exit(1)
+		}
+		fmt.Println("Tűzfal szabály hozzáadva.")
 		return
 	}
 

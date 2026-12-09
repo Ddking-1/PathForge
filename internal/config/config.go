@@ -111,13 +111,23 @@ func ResolvePaths(exeDir, dataOverride string) (Paths, error) {
 		return Paths{}, err
 	}
 	cacheDir := filepath.Join(home, "Saved Games", AppName+"_Cache")
+	// A játékok alapból az exe melletti games/ mappában vannak. Ha az létezik,
+	// azt használjuk (akkor is, ha csak olvasható). Ha nem létezik és nem is
+	// hozható létre az exe mellett (pl. Program Files), a felhasználói
+	// profilba esünk vissza, hogy ne legyen szükség admin jogra.
+	gamesDir := filepath.Join(exeDir, "games")
+	if _, statErr := os.Stat(gamesDir); statErr != nil {
+		if !dirUsable(gamesDir) {
+			gamesDir = filepath.Join(dataDir, "games")
+		}
+	}
 	p := Paths{
 		ExeDir:    exeDir,
 		DataDir:   dataDir,
 		Config:    filepath.Join(dataDir, "config.json"),
 		Identity:  filepath.Join(dataDir, "identity.json"),
 		LogFile:   filepath.Join(dataDir, "pathforge.log"),
-		GamesDir:  filepath.Join(exeDir, "games"),
+		GamesDir:  gamesDir,
 		Downloads: filepath.Join(home, "Downloads", AppName),
 		SavesRoot: filepath.Join(home, "Saved Games", AppName+"_Saves"),
 		CacheDir:  cacheDir,
@@ -130,6 +140,32 @@ func ResolvePaths(exeDir, dataOverride string) (Paths, error) {
 		}
 	}
 	return p, nil
+}
+
+// dirUsable igaz, ha a mappa létezik, vagy létrehozható és írható.
+func dirUsable(dir string) bool {
+	if st, err := os.Stat(dir); err == nil {
+		if !st.IsDir() {
+			return false
+		}
+		f, err := os.CreateTemp(dir, ".pf-write-*")
+		if err != nil {
+			return false
+		}
+		name := f.Name()
+		_ = f.Close()
+		_ = os.Remove(name)
+		return true
+	}
+	parent := filepath.Dir(dir)
+	f, err := os.CreateTemp(parent, ".pf-probe-*")
+	if err != nil {
+		return false
+	}
+	name := f.Name()
+	_ = f.Close()
+	_ = os.Remove(name)
+	return true
 }
 
 // Default visszaadja az új telepítés alapértelmezéseit.

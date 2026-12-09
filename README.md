@@ -34,8 +34,8 @@ A PathForge egyetlen `PathForge.exe`, ami elindulás után megnyit egy helyi web
 
 ### Admin
 
-- A saját gépeden a webes felület **automatikusan admin**: nem kell kulcs, jelszó vagy rendszerszintű (UAC / adminisztrátori) engedély. A helyi API is kulcs nélkül működik.
-- A szerver csak `127.0.0.1`-re figyel, ezért a helyi böngésző megbízható; távoli admin csak privát kulccsal lehetséges (a kulcs nem része a forrásnak vagy a dokumentációnak).
+- Az admin felület privát kulccsal érhető el (a kulcs nem része a forrásnak vagy a dokumentációnak).
+- A program futtatásához **nem kell Windows adminisztrátori jog (UAC)**: normál felhasználóként indul, és csak a saját profil mappáiba ír (`%LOCALAPPDATA%`, `%USERPROFILE%\Saved Games`, `%USERPROFILE%\Downloads`).
 - A token 4 óráig érvényes; IP-nként percenként 6 hibás próbálkozás engedett.
 
 ### Játékok
@@ -75,7 +75,8 @@ A single portable Windows executable that discovers other PathForge instances on
 
 - **Discovery**: IPv6 link-local multicast, mDNS, broadcast, TCP/UDP probes, STUN, optional QUIC/HTTP3 masquerade, 256-port UDP hole punching, passive recon.
 - **Transport**: TLS 1.3 + yamux, Ed25519 identity, TOFU pinning.
-- **Admin**: the local web UI is admin automatically - no key, password or system-level (UAC / administrator) permission needed, and the local API works without a key. The server listens on `127.0.0.1` only, so the local browser is trusted; remote admin still needs the private key, which is not part of the source or the docs. 4-hour tokens, 6 failed attempts/minute/IP, kick blocks a peer for 5 minutes.
+- **Admin**: the admin panel is available with a private key (the key is not part of the source or the docs). 4-hour tokens, 6 failed attempts/minute/IP, kick blocks a peer for 5 minutes.
+- **No Windows admin needed**: the app runs as a normal user (no UAC prompt) and only writes to your own profile folders (`%LOCALAPPDATA%`, `%USERPROFILE%\Saved Games`, `%USERPROFILE%\Downloads`).
 - **Files**: received files go to `%USERPROFILE%\Downloads\PathForge`.
 - **Games**: saves are redirected to `%USERPROFILE%\Saved Games\PathForge_Saves\<Game>`; `games\` stays clean.
 - **Limitations**: Zero-K requires its own account; auto-join for Hedgewars/Armagetron/Wesnoth/OpenRA is best-effort and untested.

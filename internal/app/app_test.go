@@ -2,11 +2,9 @@ package app
 
 import (
 	"archive/zip"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"pathforge/internal/games"
 	"pathforge/internal/proto"
@@ -144,22 +142,5 @@ func TestAdminKeyIsHashed(t *testing.T) {
 	}
 	if a.AdminKeyOK("nem- ez-a-kulcs") {
 		t.Fatal("hibás kulcs elfogadva")
-	}
-}
-
-func TestLocalAdminNeedsNoKey(t *testing.T) {
-	a := &App{adminTokens: map[string]time.Time{}, log: slog.New(slog.DiscardHandler)}
-	tok, _, err := a.AdminGrant("local")
-	if err != nil {
-		t.Fatalf("helyi admin token hiba: %v", err)
-	}
-	if tok == "" {
-		t.Fatal("üres token")
-	}
-	if !a.IsAdmin(tok) {
-		t.Fatal("a helyi token nem admin")
-	}
-	if a.IsAdmin("") {
-		t.Fatal("token nélkül nem lehet admin")
 	}
 }

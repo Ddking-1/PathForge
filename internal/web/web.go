@@ -11,7 +11,6 @@ import (
 	"net"
 	"net/http"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -181,22 +180,7 @@ func (s *Server) token(r *http.Request) string {
 }
 
 func (s *Server) isAdmin(r *http.Request) bool {
-	if isLoopback(r) {
-		return true
-	}
 	return s.app.IsAdmin(s.token(r))
-}
-
-// isLoopback igaz, ha a kérés a helyi gépről érkezett. A webes API csak
-// 127.0.0.1-re figyel, ezért a helyi felület admin kulcs nélkül is teljes
-// jogosultsággal bír - ehhez nincs szükség rendszerszintű admin jogra.
-func isLoopback(r *http.Request) bool {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
-	ip := net.ParseIP(strings.TrimSpace(host))
-	return ip != nil && ip.IsLoopback()
 }
 
 func decodeBody(r *http.Request, dst interface{}) error {
@@ -211,7 +195,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.app.Snapshot(s.token(r), s.isAdmin(r)))
+	writeJSON(w, http.StatusOK, s.app.Snapshot(s.token(r)))
 }
 
 func (s *Server) handleName(w http.ResponseWriter, r *http.Request) {
@@ -230,13 +214,13 @@ func (s *Server) handleName(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.app.Snapshot(s.token(r), s.isAdmin(r)))
+	writeJSON(w, http.StatusOK, s.app.Snapshot(s.token(r)))
 }
 
 func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, http.StatusOK, s.app.Snapshot(s.token(r), s.isAdmin(r)).Chat)
+		writeJSON(w, http.StatusOK, s.app.Snapshot(s.token(r)).Chat)
 	case http.MethodPost:
 		var req struct {
 			Text string `json:"text"`
@@ -411,22 +395,11 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Key string `json:"key"`
 	}
-	local := isLoopback(r)
-	if err := decodeBody(r, &req); err != nil && !local {
+	if err := decodeBody(r, &req); err != nil {
 		fail(w, http.StatusBadRequest, errors.New("érvénytelen kérés"))
 		return
 	}
-	var (
-		token string
-		exp   time.Time
-		err   error
-	)
-	if local {
-		// A helyi felület kulcs nélkül kap admin tokent.
-		token, exp, err = s.app.AdminGrant(clientIP(r))
-	} else {
-		token, exp, err = s.app.AdminLogin(req.Key, clientIP(r))
-	}
+	token, exp, err := s.app.AdminLogin(req.Key, clientIP(r))
 	if err != nil {
 		fail(w, http.StatusUnauthorized, err)
 		return
@@ -436,7 +409,7 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteStrictMode, Expires: exp,
 	})
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"token": token, "expires": exp.Unix(), "state": s.app.Snapshot(token, true),
+		"token": token, "expires": exp.Unix(), "state": s.app.Snapshot(token),
 	})
 }
 
@@ -556,7 +529,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		_ = c.SetWriteDeadline(time.Now().Add(10 * time.Second))
 		return c.WriteJSON(v)
 	}
-	_ = send(map[string]interface{}{"type": "state", "state": s.app.Snapshot(s.token(r), s.isAdmin(r))})
+	_ = send(map[string]interface{}{"type": "state", "state": s.app.Snapshot(s.token(r))})
 	events, unsub := s.app.Subscribe()
 	defer func() {
 		unsub()
@@ -585,7 +558,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if ev.Type == "peers" || ev.Type == "state" || ev.Type == "games" || ev.Type == "download" {
-				if err := send(map[string]interface{}{"type": "state", "state": s.app.Snapshot(s.token(r), s.isAdmin(r))}); err != nil {
+				if err := send(map[string]interface{}{"type": "state", "state": s.app.Snapshot(s.token(r))}); err != nil {
 					return
 				}
 			}
