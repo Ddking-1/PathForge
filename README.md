@@ -11,7 +11,7 @@ Portable, zero-config LAN mesh: discovery, encrypted chat, file transfer and an 
 ## Letöltés
 
 - **GitHub release (v1.0.2)**: <https://github.com/Ddking-1/PathForge/releases/latest> – `PathForge_LAN_Pack.zip`
-- **Tükör (regisztráció nélkül)**: <https://github.com/Ddking-1/PathForge/releases/latest> leírásában, a „Tükör-letöltés" sorban (a ZIP MD5-e ott is szerepel).
+- **Tükör (regisztráció nélkül)**: <https://send.vis.ee/download/bcd8eaf775a561ea/#TWEQwDE6ZDBWDH8x9WVpWQ> – 3 napig vagy 20 letöltésig, a ZIP MD5-e: `45043e5c83c8ff5d4be496b07a664bac`
 
 ---
 
