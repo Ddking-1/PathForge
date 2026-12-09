@@ -10,8 +10,9 @@ Portable, zero-config LAN mesh: discovery, encrypted chat, file transfer and an 
 
 ## Letöltés
 
-- **GitHub release (v1.0.2)**: <https://github.com/Ddking-1/PathForge/releases/latest> – `PathForge_LAN_Pack.zip`
-- **Tükör (regisztráció nélkül)**: <https://send.vis.ee/download/bcd8eaf775a561ea/#TWEQwDE6ZDBWDH8x9WVpWQ> – 3 napig vagy 20 letöltésig, a ZIP MD5-e: `45043e5c83c8ff5d4be496b07a664bac`
+- **Teljes csomag (v1.0.7, 1.0.6 motor)**: <https://github.com/Ddking-1/PathForge/releases/tag/v1.0.7> - `PathForge_LAN_Pack.zip` (9 játék + exe)
+- **Csak az exe (v1.0.6)**: <https://github.com/Ddking-1/PathForge/releases/tag/v1.0.6> - `PathForge.exe`
+- **Tükör (regisztráció nélkül)**: https://send.vis.ee/download/2d5af4867e648bc4/#rnAWhU6y5WvHCpvsRDhbTQ - 3 napig vagy 20 letöltésig, a ZIP MD5-e: `7CB7D4FB57EF253EE8EDEDD3224EE7A6`
 
 ---
 
@@ -24,6 +25,9 @@ A PathForge egyetlen `PathForge.exe`, ami elindulás után megnyit egy helyi web
 ### Fő funkciók
 
 - **Automatikus felderítés**: IPv6 link-local multicast, mDNS, broadcast, **unicast alhálózat-kopogtatás** (a routeren is átmegy), TCP/UDP próbák, STUN, opcionális QUIC/HTTP3 álca, UDP hole punch, **valódi NAT-cím tanulás** (a peer lyukasztó csomagjából), passzív nyomok (DNS cache, netstat, LLMNR, SSDP, NBNS).
+- **Jelentés (hol a lyuk)**: a felület tetején a **Jelentés** gomb, valamint `/api/report.json` és `/api/report.md`. Megmutatja az aktív csatornákat, a peer-enkénti kapcsolatot, a sikertelen cím/port próbákat, a helyi alhálózatokat és a védelmi számlálókat.
+- **Gyors felderítés**: induláskor azonnal, majd 1,5 / 4 / 8 mp múlva, utána 20 mp-enként; célzott /24 (max. 508 cím) plusz a megismert peer-ek /24-e, duplikátum-szűréssel. Új címnél azonnali kör.
+- **Védelem**: Ed25519-tel aláírt hirdetések, ID = kulcs-hash (hamis név kizárva), forrás-IP korlát 512 csomag/mp/IP; az elutasított és korlátozott csomagok száma a jelentésben látszik.
 - **Titkosított kapcsolat**: TLS 1.3 + yamux multiplexálás, Ed25519 identitás, TOFU kulcs-pin.
 - **Telemetria és admin**: admin kulccsal (lásd lent) látható minden kliens névvel, hostnévvel, IP-kkel, publikus IP-vel, OS-verzióval, kapcsolattípussal, pinggel és aktuális játékkal. Kirúgás (5 perces kitiltás), Game Admin jog adása/elvétele, szoba újraindítása.
 - **Chat és fájlátvitel**: szobachat, drag & drop fájlküldés; a fogadott fájlok ide kerülnek: `%USERPROFILE%\Downloads\PathForge`.
