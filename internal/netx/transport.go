@@ -190,27 +190,76 @@ func (c *Conn) AcceptControl() (Stream, error) {
 	return st, nil
 }
 
-// QuicListener a QUIC/HTTP3 álcázott fogadó.
+// QuicListener a QUIC/HTTP3 álcázott fogadó. A saját UDP socketjét használja,
+// így a tűzfal „lyukasztása” (kimenő csomag a peer felé) ugyanazon a porton
+// történik, amelyen a bejövő QUIC forgalmat várjuk. Ez teszi lehetővé, hogy
+// rendszergazdai jog nélkül is létrejöjjön a kapcsolat szigorú tűzfal mellett.
 type QuicListener struct {
-	ln *quic.Listener
+	ln   *quic.Listener
+	tr   *quic.Transport
+	conn *net.UDPConn
 }
+
+// punchPayload a lyukasztó csomag előtagja; a QUIC ezt ismeretlen csomagként eldobja.
+const punchPayload = "PFPUNCH2|"
 
 type quicCloser struct{ c *quic.Conn }
 
 func (q quicCloser) Close() error { return q.c.CloseWithError(0, "") }
 
 // ListenQUIC elindítja a QUIC fogadót (jellemzően UDP 443, h3 ALPN).
+// A socketet magunk nyitjuk, hogy lyukasztást is tudjunk küldeni rajta.
 func ListenQUIC(addr string, id *identity.Identity) (*QuicListener, error) {
-	conf := id.TLSConfig(true)
-	conf.NextProtos = []string{"h3"}
-	ln, err := quic.ListenAddr(addr, conf, quicConfig())
+	ua, err := net.ResolveUDPAddr("udp4", addr)
 	if err != nil {
 		return nil, err
 	}
-	return &QuicListener{ln: ln}, nil
+	conn, err := net.ListenUDP("udp4", ua)
+	if err != nil {
+		return nil, err
+	}
+	tr := &quic.Transport{Conn: conn}
+	conf := id.TLSConfig(true)
+	conf.NextProtos = []string{"h3"}
+	ln, err := tr.Listen(conf, quicConfig())
+	if err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	return &QuicListener{ln: ln, tr: tr, conn: conn}, nil
 }
 
 func (l *QuicListener) Addr() net.Addr { return l.ln.Addr() }
+
+// Punch egy apró UDP csomagot küld a peer QUIC portjára. Ettől a Windowstól
+// (és a NAT-tól) kap egy állapotbejegyzést, így a peer válasza már bejöhet.
+func (l *QuicListener) Punch(addr string) error {
+	if l == nil || l.conn == nil {
+		return errors.New("nincs QUIC socket")
+	}
+	ua, err := net.ResolveUDPAddr("udp4", addr)
+	if err != nil {
+		return err
+	}
+	_, err = l.conn.WriteToUDP([]byte(punchPayload), ua)
+	return err
+}
+
+// Dial ugyanarról a socketről indít QUIC kapcsolatot, amelyen a fogadás fut,
+// így a lyukasztással nyitott állapot erre a kapcsolatra is érvényes.
+func (l *QuicListener) Dial(ctx context.Context, addr string, id *identity.Identity) (*Conn, error) {
+	ua, err := net.ResolveUDPAddr("udp4", addr)
+	if err != nil {
+		return nil, err
+	}
+	conf := id.TLSConfig(false)
+	conf.NextProtos = []string{"h3"}
+	qc, err := l.tr.Dial(ctx, ua, conf, quicConfig())
+	if err != nil {
+		return nil, err
+	}
+	return finishQUICClient(qc, id)
+}
 
 // AcceptQUIC elfogad egy QUIC kapcsolatot, ellenőrzi a tanúsítványt és yamux szervert indít.
 func (l *QuicListener) AcceptQUIC(ctx context.Context, id *identity.Identity) (*Conn, error) {
@@ -255,12 +304,17 @@ func DialQUIC(ctx context.Context, addr string, id *identity.Identity) (*Conn, e
 	if err != nil {
 		return nil, err
 	}
+	return finishQUICClient(qc, id)
+}
+
+// finishQUICClient a QUIC kézfogás utáni közös rész: identitás, magic, yamux.
+func finishQUICClient(qc *quic.Conn, id *identity.Identity) (*Conn, error) {
 	peerID, pub, err := identity.PeerFromConn(qc.ConnectionState().TLS)
 	if err != nil {
 		_ = qc.CloseWithError(1, "identity")
 		return nil, err
 	}
-	sctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	sctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	st, err := qc.OpenStreamSync(sctx)
 	if err != nil {

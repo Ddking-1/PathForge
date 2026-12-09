@@ -31,7 +31,9 @@ func Start(p *Prepared) (*Process, error) {
 		cmd.Stdout = lf
 		cmd.Stderr = lf
 	}
-	hideWindow(cmd)
+	if p.Hidden {
+		hideWindow(cmd)
+	}
 	if err := cmd.Start(); err != nil {
 		if lf != nil {
 			lf.Close()

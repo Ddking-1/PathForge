@@ -77,16 +77,25 @@ func (g *RunningGame) Stop() {
 	g.stopped = true
 	pid := g.Proc.PID()
 	tun := g.Tunnel
+	extra := g.Extra
 	g.mu.Unlock()
 	if tun != nil {
 		tun.Close()
 	}
+	if extra != nil && extra.PID() > 0 {
+		killTree(extra.PID(), extra)
+	}
 	if pid > 0 {
-		cmd := exec.Command("taskkill", "/PID", strconv.Itoa(pid), "/T", "/F")
-		hideWindow(cmd)
-		if err := cmd.Run(); err != nil && g.Proc.Cmd != nil && g.Proc.Cmd.Process != nil {
-			_ = g.Proc.Cmd.Process.Kill()
-		}
+		killTree(pid, g.Proc)
+	}
+}
+
+// killTree leállítja a folyamatot és a gyermekeit; ha nem megy, közvetlenül öl.
+func killTree(pid int, p *gamesProcess) {
+	cmd := exec.Command("taskkill", "/PID", strconv.Itoa(pid), "/T", "/F")
+	hideWindow(cmd)
+	if err := cmd.Run(); err != nil && p != nil && p.Cmd != nil && p.Cmd.Process != nil {
+		_ = p.Cmd.Process.Kill()
 	}
 }
 
@@ -171,7 +180,7 @@ func (a *App) StartHost(key string, admin, announce bool) (RunningGameView, erro
 	}
 	a.mu.RUnlock()
 	prep, err := games.Prepare(d, games.PrepareOptions{
-		Username: name, SavesRoot: a.Paths.SavesRoot, Port: d.Profile.Port, Host: true,
+		Username: name, SavesRoot: a.Paths.SavesRoot, Port: d.Profile.Port, Host: announce, Solo: !announce,
 	})
 	if err != nil {
 		return RunningGameView{}, err
@@ -180,6 +189,20 @@ func (a *App) StartHost(key string, admin, announce bool) (RunningGameView, erro
 	if err != nil {
 		return RunningGameView{}, fmt.Errorf("indítási hiba: %w", err)
 	}
+	// Dedikált szerver mellé a hoszt saját kliense is elindul, hogy ő is tudjon
+	// játszani. A kliens a 127.0.0.1-re csatlakozik, így nem kell tűzfal-engedély.
+	var extra *gamesProcess
+	if announce && prep.Hidden {
+		if cp, err := games.Prepare(d, games.PrepareOptions{
+			Username: name, SavesRoot: a.Paths.SavesRoot, Port: d.Profile.Port, Host: false,
+		}); err == nil {
+			if cl, err := games.Start(cp); err == nil {
+				extra = cl
+			} else {
+				a.logf("a hoszt kliense nem indult el: %v", err)
+			}
+		}
+	}
 	state := "hosting"
 	if !announce {
 		state = "solo"
@@ -187,7 +210,7 @@ func (a *App) StartHost(key string, admin, announce bool) (RunningGameView, erro
 	rg := &RunningGame{
 		Key: key, Name: d.Profile.Name, State: state, Port: prep.Profile.Port,
 		Protocol: prep.Profile.Protocol, HostID: a.Ident.ID, HostName: name,
-		Proc: proc, StartedAt: time.Now(), SaveDir: prep.SaveDir,
+		Proc: proc, Extra: extra, StartedAt: time.Now(), SaveDir: prep.SaveDir,
 		Exe: prep.Exe, Args: prep.Args,
 	}
 	a.mu.Lock()

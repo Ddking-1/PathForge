@@ -90,6 +90,9 @@ func (a *App) mergeGossip(s *Session, g *proto.Gossip) {
 
 // relayStream kiszolgálja a bejövő relay kérést (vak TCP továbbítás).
 func (a *App) handleRelayStream(s *Session, br *bufio.Reader, st netx.Stream) {
+	if br == nil {
+		return
+	}
 	var hdr proto.StreamHeader
 	line, err := readLine(br, 8192)
 	if err != nil {

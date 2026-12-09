@@ -9,7 +9,7 @@ import (
 )
 
 func (a *App) onPeer(ann *proto.Announcement, srcIP, method string) {
-	if ann == nil || ann.ID == a.Ident.ID || ann.TCPPort <= 0 {
+	if ann == nil || ann.ID == a.Ident.ID || (ann.TCPPort <= 0 && ann.QUICPort <= 0) {
 		return
 	}
 	a.mu.RLock()
@@ -57,8 +57,12 @@ func (a *App) onPeer(ann *proto.Announcement, srcIP, method string) {
 		a.logf("új peer a hálózaton: %s (%s:%d, %s)", ann.Name, ip, ann.TCPPort, method)
 		a.Publish("peers", "discovered", ann.ID)
 	}
-	a.applyRoute(ann.ID, cleanRemoteName(ann.Name), method, net.JoinHostPort(ip, itoa(ann.TCPPort)), 0, true, "")
 	if !blocked {
+		port := ann.TCPPort
+		if port <= 0 {
+			port = ann.QUICPort
+		}
+		a.applyRoute(ann.ID, cleanRemoteName(ann.Name), method, net.JoinHostPort(ip, itoa(port)), 0, true, "")
 		go a.tryPeer(ann.ID, "")
 	}
 	if len(ann.IPs) > 0 {
@@ -67,7 +71,7 @@ func (a *App) onPeer(ann *proto.Announcement, srcIP, method string) {
 }
 
 func (a *App) onMDNS(p discovery.MDNSPeer) {
-	if p.ID == "" || p.ID == a.Ident.ID || p.TCPPort <= 0 || p.IP == "" {
+	if p.ID == "" || p.ID == a.Ident.ID || (p.TCPPort <= 0 && p.QUICPort <= 0) || p.IP == "" {
 		return
 	}
 	now := time.Now()
@@ -95,7 +99,11 @@ func (a *App) onMDNS(p discovery.MDNSPeer) {
 	peer.LastSeen = now
 	peer.HasSession = a.sessions[p.ID] != nil
 	a.mu.Unlock()
-	a.applyRoute(p.ID, cleanRemoteName(p.Name), "mDNS", net.JoinHostPort(p.IP, itoa(p.TCPPort)), 0, true, "")
+	port := p.TCPPort
+	if port <= 0 {
+		port = p.QUICPort
+	}
+	a.applyRoute(p.ID, cleanRemoteName(p.Name), "mDNS", net.JoinHostPort(p.IP, itoa(port)), 0, true, "")
 	a.Publish("peers", "mdns", p.ID)
 	go a.tryPeer(p.ID, "")
 }

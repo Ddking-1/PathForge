@@ -66,24 +66,25 @@ func main() {
 	}
 
 	// A program soha nem kér rendszergazdai jogot. Ha a Windows tűzfal nem
-	// engedte a bejövő forgalmat, passzív módban indul, és semmilyen portot
-	// nem nyit - így a rendszer sem kér engedélyt.
+	// engedte a bejövő forgalmat, tűzfal-barát (UDP + lyukasztás) módban indul:
+	// nem nyit TCP portot, így a rendszer sem kér engedélyt, a kapcsolat mégis
+	// létrejön a kimenő UDP csomagokkal.
 	self, _ := os.Executable()
 	fw := firewall.Inspect(self)
 	mode := strings.ToLower(strings.TrimSpace(*listen))
 	switch mode {
 	case "off":
-		a.SetListen(false, "A hálózati mód ki van kapcsolva (-listen=off).", string(fw))
+		a.SetMode(app.NetOff, "A hálózati mód ki van kapcsolva (-listen=off).", string(fw))
 	case "on":
-		a.SetListen(true, "", string(fw))
+		a.SetMode(app.NetFull, "", string(fw))
 	default:
 		switch fw {
 		case firewall.Allowed, firewall.Disabled:
-			a.SetListen(true, "", string(fw))
+			a.SetMode(app.NetFull, "", string(fw))
 		case firewall.Blocked:
-			a.SetListen(false, "A Windows tűzfal tiltja a bejövő forgalmat ehhez a programhoz.", string(fw))
+			a.SetMode(app.NetUDP, "A Windows tűzfal tiltja a bejövő TCP forgalmat, ezért tűzfal-barát módban fut: UDP lyukasztással kapcsolódik, admin nélkül.", string(fw))
 		default:
-			a.SetListen(false, "A Windows tűzfal még nem engedélyezte a bejövő forgalmat. A felületen bekapcsolhatod a hálózati módot.", string(fw))
+			a.SetMode(app.NetUDP, "A Windows tűzfal még nem engedélyezte a bejövő forgalmat, ezért tűzfal-barát módban fut: UDP lyukasztással kapcsolódik, admin nélkül.", string(fw))
 		}
 	}
 

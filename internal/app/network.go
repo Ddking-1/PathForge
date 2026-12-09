@@ -12,12 +12,25 @@ import (
 	"pathforge/internal/stun"
 )
 
-// SetListen beállítja, hogy induljon-e hálózati fogadás, és miért nem.
-// A program soha nem kér rendszergazdai jogot: ha a tűzfal nem engedi,
-// egyszerűen passzív módban marad.
-func (a *App) SetListen(on bool, note, fw string) {
+// Hálózati módok. A program soha nem kér rendszergazdai jogot.
+const (
+	// NetOff: nincs hálózat (se kötés, se felderítés).
+	NetOff = "off"
+	// NetUDP: tűzfal-barát mód. Csak UDP/QUIC socket, TCP figyelő nélkül.
+	// A bejövő forgalmat a kimenő „lyukasztás” nyitja meg, ehhez nem kell admin.
+	NetUDP = "udp"
+	// NetFull: teljes mód, TCP + QUIC figyelővel (engedélyezett tűzfal mellett).
+	NetFull = "full"
+)
+
+// SetMode beállítja a hálózati módot és az indoklást.
+func (a *App) SetMode(mode, note, fw string) {
+	if mode == "" {
+		mode = NetFull
+	}
 	a.netMu.Lock()
-	a.listenOn = on
+	a.netMode = mode
+	a.listenOn = mode != NetOff
 	a.listenNote = note
 	if fw != "" {
 		a.fwStatus = fw
@@ -26,38 +39,52 @@ func (a *App) SetListen(on bool, note, fw string) {
 }
 
 // ListenInfo visszaadja a hálózati mód állapotát.
-func (a *App) ListenInfo() (on bool, note, fw string) {
+func (a *App) ListenInfo() (mode, note, fw string) {
 	a.netMu.Lock()
 	defer a.netMu.Unlock()
-	return a.listenOn, a.listenNote, a.fwStatus
+	if a.netMode == "" {
+		a.netMode = NetFull
+	}
+	return a.netMode, a.listenNote, a.fwStatus
 }
 
-// EnableNetwork bekapcsolja a hálózati fogadást (a felület gombjára).
-// Ha a Windows engedélyt kér, azt a rendszer mutatja; elutasítás esetén
-// a program továbbra is fut, csak peer kapcsolat nem lesz.
+// EnableNetwork teljes (TCP+QUIC) módba vált a felület gombjára. Ha a program
+// már tűzfal-barát (UDP) módban fut, csak a TCP figyelőt indítja el utólag.
 func (a *App) EnableNetwork() error {
 	a.netMu.Lock()
+	prev := a.netMode
+	started := a.netStarted
+	a.netMode = NetFull
 	a.listenOn = true
 	a.listenNote = ""
 	a.netMu.Unlock()
+	if started && prev == NetUDP {
+		return a.startTCP()
+	}
 	return a.StartNetwork()
 }
 
-// StartNetwork elindítja a TCP/QUIC fogadást, a felderítést, a STUN-t és a keresőmotort.
-// Passzív módban (a tűzfal nem engedi) azonnal visszatér, és semmilyen portot nem nyit.
+// StartNetwork elindítja a kiválasztott hálózati módot.
+// NetOff esetén azonnal visszatér, és semmilyen portot nem nyit.
 func (a *App) StartNetwork() error {
 	a.netMu.Lock()
-	if !a.listenOn {
-		a.netMu.Unlock()
-		return nil
+	mode := a.netMode
+	if mode == "" {
+		mode = NetFull
 	}
-	if a.netStarted {
+	if mode == NetOff || a.netStarted {
 		a.netMu.Unlock()
 		return nil
 	}
 	a.netMu.Unlock()
 
-	if err := a.listen(); err != nil {
+	var err error
+	if mode == NetUDP {
+		err = a.listenUDPOnly()
+	} else {
+		err = a.listen()
+	}
+	if err != nil {
 		return err
 	}
 	a.netMu.Lock()
@@ -66,8 +93,68 @@ func (a *App) StartNetwork() error {
 	return nil
 }
 
-// listen a tényleges portnyitás és a felderítés indítása.
-func (a *App) listen() error {
+// listenUDPOnly tűzfal-barát mód: csak UDP/QUIC socketet nyit, TCP-t nem.
+// Így a Windows nem kér engedélyt a bejövő TCP forgalomra, a kapcsolat pedig
+// a két fél kimenő UDP csomagjaival (lyukasztás) jön létre.
+func (a *App) listenUDPOnly() error {
+	ql, err := a.startQUIC([]int{8443, 0})
+	if err != nil {
+		return err
+	}
+	a.logf("tűzfal-barát mód: QUIC fogadás a %d/UDP porton, TCP nélkül", ql.Addr().(*net.UDPAddr).Port)
+	a.startDiscovery()
+	go a.punchLoop()
+	go a.startupBurst()
+	go a.reconnectLoop()
+	return nil
+}
+
+// startQUIC felköt egy QUIC fogadót a megadott portok valamelyikére.
+func (a *App) startQUIC(ports []int) (*netx.QuicListener, error) {
+	var ql *netx.QuicListener
+	var err error
+	for _, port := range ports {
+		ql, err = netx.ListenQUIC(fmt.Sprintf(":%d", port), a.Ident)
+		if err == nil {
+			break
+		}
+	}
+	if ql == nil || err != nil {
+		return nil, err
+	}
+	a.mu.Lock()
+	a.quicLn = ql
+	a.quicPort = ql.Addr().(*net.UDPAddr).Port
+	a.discState.QUIC = true
+	a.mu.Unlock()
+	go a.quicAccept(ql)
+	return ql, nil
+}
+
+// startDiscovery elindítja az UDP-alapú felderítést (kimenő forgalom, nem kér admint).
+func (a *App) startDiscovery() {
+	a.mu.RLock()
+	already := a.discovery != nil
+	room := a.Cfg.Room
+	a.mu.RUnlock()
+	if already {
+		return
+	}
+	d := discovery.New(discovery.Options{
+		Identity: a.Ident, Room: room, Port: discovery.DiscoveryPort,
+		Get: a.Announcement, OnPeer: a.onPeer, OnMDNS: a.onMDNS, OnHint: a.onHint, Log: a.log,
+	})
+	a.mu.Lock()
+	a.discovery = d
+	a.mu.Unlock()
+	if err := d.Start(a.Ctx); err != nil {
+		a.logf("felderítés indítási hiba: %v", err)
+	}
+	a.refreshDiscStatus()
+}
+
+// startTCP megnyitja a TCP/TLS figyelőt (teljes mód).
+func (a *App) startTCP() error {
 	a.mu.RLock()
 	tcpWanted := a.Cfg.TCPPort
 	a.mu.RUnlock()
@@ -85,24 +172,21 @@ func (a *App) listen() error {
 	a.mu.Unlock()
 	a.logf("TCP/TLS fogadás a %d porton", tcpPort)
 	go a.acceptLoop(ln)
-	go a.quicAcceptLoop()
 	go a.stunLoop()
 	go a.startupBurst()
+	return nil
+}
 
-	a.mu.RLock()
-	room := a.Cfg.Room
-	a.mu.RUnlock()
-	d := discovery.New(discovery.Options{
-		Identity: a.Ident, Room: room, Port: discovery.DiscoveryPort,
-		Get: a.Announcement, OnPeer: a.onPeer, OnMDNS: a.onMDNS, OnHint: a.onHint, Log: a.log,
-	})
-	a.mu.Lock()
-	a.discovery = d
-	a.mu.Unlock()
-	if err := d.Start(a.Ctx); err != nil {
-		a.logf("felderítés indítási hiba: %v", err)
+// listen a tényleges portnyitás és a felderítés indítása (teljes mód).
+func (a *App) listen() error {
+	if _, err := a.startQUIC([]int{443, 8443, 0}); err != nil {
+		a.logf("QUIC fogadó nem indítható: %v", err)
 	}
-	a.refreshDiscStatus()
+	if err := a.startTCP(); err != nil {
+		return err
+	}
+	a.startDiscovery()
+	go a.punchLoop()
 	go a.reconnectLoop()
 	return nil
 }
@@ -152,27 +236,8 @@ func (a *App) acceptLoop(ln net.Listener) {
 }
 
 // quicAcceptLoop a QUIC/HTTP3 álca fogadóoldala.
-func (a *App) quicAcceptLoop() {
-	var ql *netx.QuicListener
-	var err error
-	for _, port := range []int{443, 8443, 0} {
-		ql, err = netx.ListenQUIC(fmt.Sprintf(":%d", port), a.Ident)
-		if err == nil {
-			if port == 0 {
-				a.logf("a 443-as QUIC port foglalt, dinamikus QUIC port következik")
-			}
-			break
-		}
-	}
-	if ql == nil || err != nil {
-		a.logf("QUIC fogadó nem indítható: %v", err)
-		return
-	}
+func (a *App) quicAccept(ql *netx.QuicListener) {
 	qport := ql.Addr().(*net.UDPAddr).Port
-	a.mu.Lock()
-	a.quicPort = qport
-	a.discState.QUIC = true
-	a.mu.Unlock()
 	a.logf("QUIC/HTTP3 álca fogadás a %d/UDP porton (ALPN h3)", qport)
 	for {
 		select {
@@ -277,16 +342,21 @@ func (a *App) tryPeer(id, viaRelay string) {
 		attempts = append(attempts, attempt{"seen-tcp", peer.TCPPort, peer.Addr, "tcp"})
 	}
 	if peer.QUICPort > 0 {
-		ip := peer.Addr
-		if len(peer.IPs) > 0 {
-			ip = peer.IPs[0]
-		}
-		if peer.PublicIP != "" {
-			ip = peer.PublicIP
-		}
-		if ip != "" {
+		seen := map[string]bool{}
+		add := func(ip string) {
+			if ip == "" || seen[ip] {
+				return
+			}
+			seen[ip] = true
 			attempts = append(attempts, attempt{"quic", peer.QUICPort, ip, "quic"})
 		}
+		if peer.PublicIP != "" {
+			add(peer.PublicIP)
+		}
+		for _, ip := range peer.IPs {
+			add(ip)
+		}
+		add(peer.Addr)
 	}
 	if len(attempts) == 0 {
 		return
@@ -325,7 +395,15 @@ func (a *App) tryPeer(id, viaRelay string) {
 			addr := net.JoinHostPort(at.addr, itoa(at.port))
 			switch at.kind {
 			case "quic":
-				conn, err = netx.DialQUIC(dctx, addr, a.Ident)
+				a.mu.RLock()
+				ql := a.quicLn
+				a.mu.RUnlock()
+				if ql != nil {
+					// Ugyanarról a socketről tárcsázunk, amelyen a lyukasztás történt.
+					conn, err = ql.Dial(dctx, addr, a.Ident)
+				} else {
+					conn, err = netx.DialQUIC(dctx, addr, a.Ident)
+				}
 			default:
 				conn, err = netx.DialTCP(dctx, addr, a.Ident)
 			}

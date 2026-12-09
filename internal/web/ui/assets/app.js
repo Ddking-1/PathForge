@@ -101,6 +101,8 @@
     });
     state.data = data;
     renderNetBanner(data);
+    const ver = $("#ver");
+    if (ver && data.version) ver.textContent = data.version;
     const name = data.name || "";
     $("#gate").classList.toggle("hidden", !!name);
     if (!name) {
@@ -111,9 +113,11 @@
     const connected = data.peers.filter(p => p.connected).length;
     $("#net-state").textContent = connected > 0
       ? connected + " peer kapcsolódva"
-      : (data.listen_on === false
-        ? "Passzív mód"
-        : (data.discovery && data.discovery.running ? "Keresés a hálózaton…" : "Felderítés indul…"));
+      : (data.net_mode === "off"
+        ? "Hálózat kikapcsolva"
+        : (data.udp_only
+          ? "Tűzfal-barát mód (UDP)"
+          : (data.discovery && data.discovery.running ? "Keresés a hálózaton…" : "Felderítés indul…")));
     $("#user-chip").title = data.hostname + " · " + data.ips.join(", ");
 
     renderOverview(data);
@@ -130,11 +134,15 @@
   function renderNetBanner(d) {
     const banner = $("#net-banner");
     if (!banner) return;
-    const off = d.listen_on === false;
-    banner.classList.toggle("hidden", !off);
-    if (off) {
+    const off = d.net_mode === "off";
+    const udp = d.net_mode === "udp";
+    banner.classList.toggle("hidden", !(off || udp));
+    banner.classList.toggle("info", udp);
+    if (off || udp) {
       $("#net-banner-text").textContent = d.listen_note || d.firewall_text || "";
+      $("#net-banner-title").textContent = udp ? "Tűzfal-barát mód." : "Hálózati mód kikapcsolva.";
     }
+    $("#net-enable").textContent = udp ? "Teljes hálózati mód (TCP) bekapcsolása" : "Hálózati mód bekapcsolása";
   }
 
   function renderBadges(data) {

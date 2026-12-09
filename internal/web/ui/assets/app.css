@@ -55,6 +55,8 @@ code { font-family: var(--mono); font-size: .85em; }
 }
 .netbanner strong { color: #f0b43c; }
 .netbanner span { color: var(--muted); }
+.netbanner.info { border-color: rgba(80, 170, 250, .45); background: rgba(80, 170, 250, .10); }
+.netbanner.info strong { color: #6fb6f7; }
 @media (max-width: 720px) { .netbanner { flex-direction: column; align-items: flex-start; } }
 .empty { color: var(--muted); font-size: .9rem; margin: .4rem 0; }
 

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bufio"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -280,8 +281,15 @@ func (a *App) streamAcceptLoop(s *Session) {
 	}
 }
 
+// handleDataStream egy peer által nyitott adatcsatornát dolgoz fel. Egy hibás
+// vagy félbemaradt stream soha nem állíthatja le az egész programot.
 func (a *App) handleDataStream(s *Session, st netx.Stream) {
 	defer st.Close()
+	defer func() {
+		if r := recover(); r != nil {
+			a.logf("adatcsatorna hiba (a kapcsolat él): %v", r)
+		}
+	}()
 	_ = st.SetReadDeadline(time.Now().Add(15 * time.Second))
 	var typ [1]byte
 	if _, err := io.ReadFull(st, typ[:]); err != nil {
@@ -296,7 +304,7 @@ func (a *App) handleDataStream(s *Session, st netx.Stream) {
 	case 'F':
 		a.handleFileStream(s, st)
 	case 'R':
-		a.handleRelayStream(s, nil, st)
+		a.handleRelayStream(s, bufio.NewReader(st), st)
 	default:
 		a.logf("ismeretlen adatcsatorna-típus: %q", typ[0])
 	}

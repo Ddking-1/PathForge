@@ -17,6 +17,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"pathforge/internal/app"
+	"pathforge/internal/config"
 )
 
 //go:embed ui
@@ -87,7 +88,7 @@ func New(a *app.App, port int) (*Server, error) {
 	mux.HandleFunc("/api/admin/unblock", s.handleUnblock)
 	mux.HandleFunc("/api/self/gameadmin", s.handleSelfGameAdmin)
 	mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true, "version": "1.0.0"})
+		writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true, "version": config.Version})
 	})
 	mux.HandleFunc("/ws", s.handleWS)
 	s.http = &http.Server{

@@ -112,6 +112,8 @@ type StateView struct {
 	Warning      string              `json:"warning"`
 	ListenOn     bool                `json:"listen_on"`
 	ListenNote   string              `json:"listen_note"`
+	NetMode      string              `json:"net_mode"`
+	UDPOnly      bool                `json:"udp_only"`
 	Firewall     string              `json:"firewall"`
 	FirewallText string              `json:"firewall_text"`
 }
@@ -216,7 +218,8 @@ func (a *App) Snapshot(token string) StateView {
 	if len(routes) > 40 {
 		routes = routes[:40]
 	}
-	listenOn, listenNote, fw := a.ListenInfo()
+	listenMode, listenNote, fw := a.ListenInfo()
+	listenOn := listenMode != NetOff
 	sv := StateView{
 		Version: config.Version, Name: name, Hostname: a.Hostname, OS: a.OSName, OSVersion: a.OSVersion,
 		IPs: append([]string(nil), a.IPs...), PublicIP: publicIP, PublicUDP: publicUDP, STUNStatus: stunStatus,
@@ -230,6 +233,8 @@ func (a *App) Snapshot(token string) StateView {
 		Warning:      "AI-val készült szoftver – LAN-on, saját felelősségre használd.",
 		ListenOn:     listenOn,
 		ListenNote:   listenNote,
+		NetMode:      listenMode,
+		UDPOnly:      listenMode == NetUDP,
 		Firewall:     fw,
 		FirewallText: firewall.Describe(firewall.Status(fw)),
 	}

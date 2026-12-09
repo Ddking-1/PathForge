@@ -134,6 +134,7 @@ type RunningGame struct {
 	HostID    string
 	HostName  string
 	Proc      *gamesProcess
+	Extra     *gamesProcess
 	Tunnel    *Tunnel
 	StartedAt time.Time
 	SaveDir   string
@@ -196,6 +197,8 @@ type App struct {
 	listenNote string
 	fwStatus   string
 	netStarted bool
+	netMode    string
+	quicLn     *netx.QuicListener
 }
 
 // New inicializálja az alkalmazást, de még nem indít hálózatot.

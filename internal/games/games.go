@@ -252,6 +252,8 @@ type PrepareOptions struct {
 	SavesRoot string
 	Port      int
 	Host      bool
+	// Solo: helyben induló játék, nem csatlakozunk sehova (nincs connect arg).
+	Solo bool
 }
 
 type Prepared struct {
@@ -262,6 +264,9 @@ type Prepared struct {
 	Args    []string
 	Env     []string
 	Files   []string
+	// Hidden igaz, ha háttérben futó kiszolgálót indítunk (dedikált szerver).
+	// Játékos klienst soha nem rejtünk el, mert akkor „nem indul el” látszatot kelt.
+	Hidden bool
 }
 
 // SaveDir a játék személyes mentésmappája a Saved Games alatt.
@@ -318,6 +323,7 @@ func Prepare(d Detected, opt PrepareOptions) (*Prepared, error) {
 		return nil, fmt.Errorf("a %s futtatható fájlja a games mappán kívül esik: %s", d.Profile.Name, exe)
 	}
 	p := &Prepared{Profile: d.Profile, Exe: exe, Dir: filepath.Dir(exe), SaveDir: save, Env: env}
+	p.Hidden = opt.Host && d.Profile.Dedicated && d.ServerExe != "" && strings.EqualFold(exe, d.ServerExe)
 	files, err := writeConfigs(d.Profile, save, opt.Username, opt.Port, opt.Host, exe)
 	if err != nil {
 		return nil, err
@@ -333,6 +339,9 @@ func Prepare(d Detected, opt PrepareOptions) (*Prepared, error) {
 	tmpl := d.Profile.JoinArgs
 	if opt.Host {
 		tmpl = d.Profile.HostArgs
+	}
+	if opt.Solo {
+		tmpl = nil
 	}
 	args := expand(tmpl, vars)
 	args = append(args, expand(d.Profile.SaveArgs, vars)...)
