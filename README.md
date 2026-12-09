@@ -1,0 +1,88 @@
+# PathForge
+
+> ## ⚠️ AI-Generated Software Warning
+> **Ez a szoftver AI-val készült. Használat előtt olvasd el a korlátokat, és csak megbízható, helyi hálózaton (LAN) futtasd, saját felelősségedre.**
+> **This software was built with AI. Read the limitations first and run it only on a trusted local network (LAN), at your own risk.**
+
+Portable, zero-config LAN mesh: discovery, encrypted chat, file transfer and an 11-game launcher in a single Windows `.exe`.
+
+---
+
+## Magyar
+
+### Mi ez?
+
+A PathForge egyetlen `PathForge.exe`, ami elindulás után megnyit egy helyi webes felületet (`http://127.0.0.1:8787`), és automatikusan megtalálja a hálózaton futó többi PathForge példányt. Nem kell szerver, portforward, regisztráció vagy jelszó – csak egy felhasználónév.
+
+### Fő funkciók
+
+- **Automatikus felderítés**: IPv6 link-local multicast, mDNS, broadcast, TCP/UDP próbák, STUN, opcionális QUIC/HTTP3 álca, 256-portos UDP hole punch, passzív nyomok (DNS cache, netstat, LLMNR, SSDP, NBNS).
+- **Titkosított kapcsolat**: TLS 1.3 + yamux multiplexálás, Ed25519 identitás, TOFU kulcs-pin.
+- **Telemetria és admin**: admin kulccsal (lásd lent) látható minden kliens névvel, hostnévvel, IP-kkel, publikus IP-vel, OS-verzióval, kapcsolattípussal, pinggel és aktuális játékkal. Kirúgás (5 perces kitiltás), Game Admin jog adása/elvétele, szoba újraindítása.
+- **Chat és fájlátvitel**: szobachat, drag & drop fájlküldés; a fogadott fájlok ide kerülnek: `%USERPROFILE%\Downloads\PathForge`.
+- **Játéklauncher**: 11 játék, hiányzó játékok automatikus letöltése (GitHub release / hivatalos URL), haladásjelzéssel.
+- **Smart memory**: a sikeres útvonalak a `%USERPROFILE%\Saved Games\PathForge_Cache\routes.json` fájlba mentődnek, és induláskor nem blokkoló módon újrapróbálódnak.
+- **Hordozhatóság**: a `games\` mappa tiszta marad; a mentések és konfigok ide mennek: `%USERPROFILE%\Saved Games\PathForge_Saves\<Játék>`. A tutorialok és a profilregisztráció előre be vannak állítva.
+
+### Használat
+
+1. Csomagold ki a `PathForge_LAN_Pack.zip` fájlt, és indítsd a `PathForge_Portable\PathForge.exe`-t.
+2. Add meg a felhasználónevedet – ez minden játéknak automatikusan átadódik.
+3. A böngésző megnyílik. A „Tipp megadása (IP / Hostname / Port)” mezővel azonnal célzottan kereshetsz egy gépet.
+4. Játékok fül: ha egy játék hiányzik, kattints az **Automata letöltés** gombra, vagy futtasd a `games\download_all_games.ps1` szkriptet.
+5. Hosztolás: a szobában látható indításhoz **Game Admin** jog kell (az admin panelen adható). A **Saját játék** gomb jogosultság nélkül, helyben indít.
+
+### Admin
+
+- Admin: privát admin kulccsal érhető el (a kulcs nem része a forrásnak vagy a dokumentációnak).
+- A token 4 óráig érvényes; IP-nként percenként 6 hibás próbálkozás engedett.
+
+### Játékok
+
+SuperTuxKart, Teeworlds, Xonotic, Hedgewars, OpenRA, Luanti (Minetest), Zero-K, Battle for Wesnoth, Armagetron Advanced, OpenTTD, Warzone 2100.
+
+**Korlátok:**
+- A Zero-K saját fiókot igényel a lobbyhoz; a PathForge ezt nem tudja kiváltani.
+- A Hedgewars / Armagetron / Wesnoth / OpenRA automatikus csatlakozása best-effort, élesben nem tesztelt.
+- A játékok automatikus letöltése a játékok hivatalos kiadási oldalait használja; ha egy kiadás neve megváltozik, a letöltés kézi lehet.
+
+### Mappák
+
+| Tartalom | Hely |
+| --- | --- |
+| Identitás, beállítások, napló | `%LOCALAPPDATA%\PathForge` |
+| Játékok (hordozható) | `PathForge_Portable\games\` |
+| Mentések | `%USERPROFILE%\Saved Games\PathForge_Saves\` |
+| Útvonal-gyorsítótár | `%USERPROFILE%\Saved Games\PathForge_Cache\routes.json` |
+| Fogadott fájlok | `%USERPROFILE%\Downloads\PathForge` |
+
+### Fordítás forrásból
+
+```powershell
+go mod tidy
+go test ./...
+go build -trimpath -ldflags="-s -w -H=windowsgui" -o PathForge_Portable\PathForge.exe .\cmd\pathforge
+```
+
+Követelmény: Go 1.26+ (Windows). A kétpéldányos integrációs teszt: `test\integration.ps1`.
+
+---
+
+## English
+
+A single portable Windows executable that discovers other PathForge instances on the LAN, opens a local dark web UI, and provides encrypted chat, file transfer, per-client telemetry, an admin panel and an 11-game launcher. No account, no password – just a username.
+
+- **Discovery**: IPv6 link-local multicast, mDNS, broadcast, TCP/UDP probes, STUN, optional QUIC/HTTP3 masquerade, 256-port UDP hole punching, passive recon.
+- **Transport**: TLS 1.3 + yamux, Ed25519 identity, TOFU pinning.
+- **Admin**: available with a private admin key (the key is not part of the source or the docs). 4-hour tokens, 6 failed attempts/minute/IP, kick blocks a peer for 5 minutes.
+- **Files**: received files go to `%USERPROFILE%\Downloads\PathForge`.
+- **Games**: saves are redirected to `%USERPROFILE%\Saved Games\PathForge_Saves\<Game>`; `games\` stays clean.
+- **Limitations**: Zero-K requires its own account; auto-join for Hedgewars/Armagetron/Wesnoth/OpenRA is best-effort and untested.
+
+**⚠️ AI-Generated Software Warning** – this project was created with AI assistance. Review the code before trusting it on any network, and use it only on a trusted LAN at your own risk.
+
+---
+
+## License
+
+No license is granted. The bundled games are not included; they are downloaded from their official sources and remain under their own licenses.

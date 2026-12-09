@@ -1,0 +1,115 @@
+// Command pathforge a PathForge hordozható LAN mesh alkalmazás belépési pontja.
+package main
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
+	"time"
+
+	"pathforge/internal/app"
+	"pathforge/internal/config"
+	"pathforge/internal/web"
+)
+
+func main() {
+	var (
+		name      = flag.String("name", "", "felhasználónév (jelszó nélkül)")
+		webPort   = flag.Int("web-port", 0, "webes felület portja (alapértelmezés: 8787)")
+		tcpPort   = flag.Int("tcp-port", 0, "peer TCP port (0 = automatikus)")
+		dataDir   = flag.String("data", "", "adatmappa felülírása (teszthez)")
+		noBrowser = flag.Bool("no-browser", false, "ne nyissa meg a böngészőt")
+		exitAfter = flag.Int("exit-after", 0, "automatikus leállás másodpercek múlva (teszthez)")
+		version   = flag.Bool("version", false, "verzió kiírása")
+	)
+	flag.Parse()
+
+	if *version {
+		fmt.Printf("PathForge %s (%s/%s)\n", config.Version, runtime.GOOS, runtime.GOARCH)
+		return
+	}
+
+	exeDir := executableDir()
+	a, err := app.New(app.Options{
+		ExeDir: exeDir, DataDir: *dataDir, Name: *name,
+		WebPort: *webPort, TCPPort: *tcpPort,
+	})
+	if err != nil {
+		fatal(err)
+	}
+
+	if err := app.InitGameAssets(a.Paths.GamesDir); err != nil {
+		a.Publish("toast", "games", "A games mappa előkészítése részben sikertelen: "+err.Error())
+	}
+
+	if err := a.StartNetwork(); err != nil {
+		fatal(fmt.Errorf("hálózat indítása: %w", err))
+	}
+
+	srv, err := web.New(a, a.Cfg.WebPort)
+	if err != nil {
+		fatal(fmt.Errorf("webes felület: %w", err))
+	}
+	srv.Start()
+	url := fmt.Sprintf("http://127.0.0.1:%d/", srv.Port())
+	fmt.Println(url)
+	a.Publish("state", "ready", url)
+
+	if !*noBrowser {
+		openBrowser(url)
+	}
+
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	var timeout <-chan time.Time
+	if *exitAfter > 0 {
+		timeout = time.After(time.Duration(*exitAfter) * time.Second)
+	}
+	select {
+	case <-stop:
+	case <-timeout:
+	}
+
+	srv.Close()
+	a.Close()
+}
+
+func executableDir() string {
+	exe, err := os.Executable()
+	if err == nil {
+		dir := filepath.Dir(exe)
+		if !strings.Contains(strings.ToLower(exe), "go-build") {
+			return dir
+		}
+	}
+	wd, err := os.Getwd()
+	if err == nil {
+		return wd
+	}
+	return "."
+}
+
+func openBrowser(url string) {
+	var cmd *exec.Cmd
+	if runtime.GOOS == "windows" {
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+	} else {
+		cmd = exec.Command("xdg-open", url)
+	}
+	_ = cmd.Start()
+}
+
+func fatal(err error) {
+	dir := executableDir()
+	logPath := filepath.Join(dir, "pathforge-startup-error.log")
+	_ = os.WriteFile(logPath, []byte(time.Now().Format(time.RFC3339)+" "+err.Error()+"\n"), 0o600)
+	fmt.Fprintln(os.Stderr, "PathForge hiba:", err)
+	os.Exit(1)
+}

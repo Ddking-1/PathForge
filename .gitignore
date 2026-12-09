@@ -1,0 +1,19 @@
+# Build artifacts
+PathForge_Portable/
+PathForge_LAN_Pack.zip
+*.exe
+*.dll
+*.syso
+
+# Local test data and logs
+testdata/
+test/*.log
+*.log
+pathforge-startup-error.log
+
+# Editor / OS noise
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store

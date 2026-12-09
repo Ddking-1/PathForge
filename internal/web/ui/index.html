@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>PathForge · LAN mesh</title>
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<div class="gate hidden" id="gate">
+  <div class="gate-card">
+    <div class="gate-logo">PF</div>
+    <h1>PathForge</h1>
+    <p class="muted">Portable LAN mesh, chat, fájlátvitel és játékindító.<br>Fiók és jelszó nélkül – csak egy név kell.</p>
+    <form id="gate-form" autocomplete="off">
+      <label for="gate-name">Felhasználónév</label>
+      <input id="gate-name" maxlength="24" placeholder="pl. Peti" required>
+      <button class="btn primary" type="submit">Belépés a hálózatra</button>
+      <p class="error" id="gate-error"></p>
+    </form>
+    <p class="tiny muted">⚠️ AI-val készült szoftver. LAN-on, saját felelősségre.</p>
+  </div>
+</div>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">PF</span>
+    <div>
+      <h1>PathForge</h1>
+      <span class="tagline">LAN mesh · chat · játéklauncher</span>
+    </div>
+  </div>
+  <div class="top-actions">
+    <span class="net-pill"><span class="dot" id="net-dot"></span><span id="net-state">Kapcsolódás…</span></span>
+    <span class="chip" id="user-chip">Névtelen</span>
+    <button class="btn ghost" id="admin-open" type="button">Admin</button>
+  </div>
+</header>
+
+<nav class="tabs" id="tabs">
+  <button class="tab active" data-tab="overview" type="button">Áttekintés</button>
+  <button class="tab" data-tab="games" type="button">Játékok <span class="badge" id="games-badge">0</span></button>
+  <button class="tab" data-tab="chat" type="button">Chat <span class="badge" id="chat-badge">0</span></button>
+  <button class="tab" data-tab="files" type="button">Fájlok</button>
+  <button class="tab" data-tab="admin" type="button">Admin</button>
+</nav>
+
+<main>
+  <section class="panel active" id="tab-overview">
+    <div class="grid cards">
+      <article class="card">
+        <h2>Ez a gép</h2>
+        <dl class="kv">
+          <dt>Név</dt><dd id="my-name">–</dd>
+          <dt>Eszköz</dt><dd id="my-host">–</dd>
+          <dt>Rendszer</dt><dd id="my-os">–</dd>
+          <dt>Helyi IP-k</dt><dd id="my-ips">–</dd>
+          <dt>Publikus IP</dt><dd id="my-public">–</dd>
+          <dt>Portok</dt><dd id="my-ports">–</dd>
+        </dl>
+        <div class="methods" id="my-methods"></div>
+      </article>
+      <article class="card">
+        <h2>Hálózati állapot</h2>
+        <dl class="kv">
+          <dt>Szoba</dt><dd id="room">–</dd>
+          <dt>Kapcsolódó peer</dt><dd id="peer-count">0</dd>
+          <dt>STUN</dt><dd id="stun">–</dd>
+          <dt>Felderítés</dt><dd id="discovery">–</dd>
+          <dt>Utolsó csomag</dt><dd id="last-seen">–</dd>
+        </dl>
+        <form class="inline" id="hint-form" autocomplete="off">
+          <input id="hint-input" placeholder="Tipp megadása (IP / Hostname / Port)" required>
+          <button class="btn primary" type="submit">Célzás</button>
+        </form>
+        <p class="tiny muted">A tipp azonnali, prioritásos próbát indít a megadott címre.</p>
+      </article>
+    </div>
+
+    <article class="card">
+      <div class="card-head"><h2>Peerek és telemetria</h2><span class="muted small" id="peers-updated"></span></div>
+      <div class="peer-grid" id="peers"><p class="empty">Még nincs felderített peer. Indíts PathForge-ot egy másik gépen, vagy adj meg egy tippet.</p></div>
+    </article>
+
+    <div class="grid cards">
+      <article class="card">
+        <h2>Ismert útvonalak</h2>
+        <div class="table-wrap">
+          <table class="table" id="routes">
+            <thead><tr><th>Peer</th><th>Protokoll</th><th>Cím</th><th>RTT</th><th>Állapot</th></tr></thead>
+            <tbody><tr><td colspan="5" class="empty">Nincs mentett útvonal.</td></tr></tbody>
+          </table>
+        </div>
+      </article>
+      <article class="card">
+        <h2>Passzív tippek</h2>
+        <ul class="hint-list" id="hints"><li class="empty">Nincs tipp.</li></ul>
+      </article>
+    </div>
+  </section>
+
+  <section class="panel" id="tab-games">
+    <div class="section-head">
+      <div>
+        <h2>Játéklauncher</h2>
+        <p class="muted small">A hiányzó játékok automatikusan letölthetők. A mentések a <code>Saved Games\PathForge_Saves</code> mappába kerülnek.</p>
+      </div>
+      <span class="chip" id="game-admin-chip">Game Admin: –</span>
+    </div>
+    <div class="game-grid" id="games"></div>
+  </section>
+
+  <section class="panel" id="tab-chat">
+    <div class="chat-layout">
+      <article class="card chat-card">
+        <div class="card-head"><h2>Szoba chat</h2><span class="muted small" id="chat-count"></span></div>
+        <div class="chat-log" id="chat-list"><p class="empty">Még nincs üzenet.</p></div>
+        <form class="inline" id="chat-form" autocomplete="off">
+          <input id="chat-input" maxlength="4000" placeholder="Írj üzenetet…" required>
+          <button class="btn primary" type="submit">Küldés</button>
+        </form>
+      </article>
+      <aside class="card drop-card" id="drop-zone">
+        <h2>Fájlátvitel</h2>
+        <p class="muted small">Húzd ide a fájlokat, vagy válassz a gépedről. A fájlok ide kerülnek:</p>
+        <code class="path" id="downloads-dir">Downloads\PathForge</code>
+        <div class="drop-box" id="drop-box">
+          <strong>Húzd ide</strong>
+          <span class="muted small">vagy</span>
+          <label class="btn" for="file-input">Fájl kiválasztása</label>
+          <input id="file-input" type="file" multiple hidden>
+        </div>
+        <label class="check"><input type="checkbox" id="send-to-peer"> Küldés a kiválasztott peernek</label>
+        <select id="peer-select" disabled></select>
+        <p class="tiny muted">A helyi mentés mindig működik; peer-küldéshez élő kapcsolat kell.</p>
+      </aside>
+    </div>
+  </section>
+
+  <section class="panel" id="tab-files">
+    <div class="section-head"><h2>Fájlmozgás</h2><span class="muted small" id="files-dir"></span></div>
+    <div class="table-wrap card">
+      <table class="table" id="files">
+        <thead><tr><th>Fájl</th><th>Irány</th><th>Méret</th><th>Partner</th><th>Állapot</th></tr></thead>
+        <tbody><tr><td colspan="5" class="empty">Még nincs átvitel.</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel" id="tab-admin">
+    <article class="card" id="admin-locked">
+      <h2>Admin belépés</h2>
+      <p class="muted small">Add meg az admin kulcsot a telemetria, kirúgás és Game Admin kezeléshez.</p>
+      <form class="inline" id="admin-form" autocomplete="off">
+        <input id="admin-key" type="password" placeholder="Admin kulcs" required>
+        <button class="btn primary" type="submit">Feloldás</button>
+      </form>
+      <p class="error" id="admin-error"></p>
+    </article>
+
+    <div id="admin-panel" class="hidden">
+      <div class="section-head">
+        <div><h2>Admin vezérlőpult</h2><p class="muted small" id="admin-ttl"></p></div>
+        <div class="row">
+          <button class="btn" id="restart-btn" type="button">Szoba újraindítása</button>
+          <button class="btn ghost" id="admin-logout" type="button">Kilépés</button>
+        </div>
+      </div>
+      <article class="card">
+        <h3>Game Admin saját jog</h3>
+        <p class="muted small">Az admin kulccsal a saját példány is kaphat Game Admin jogot játék indításához.</p>
+        <button class="btn" id="self-admin-btn" type="button">Game Admin be/ki</button>
+      </article>
+      <article class="card">
+        <h3>Kliensek</h3>
+        <div class="admin-peers" id="admin-peers"><p class="empty">Nincs kapcsolódó kliens.</p></div>
+      </article>
+      <article class="card">
+        <h3>Kitiltások</h3>
+        <ul class="hint-list" id="admin-blocked"><li class="empty">Nincs aktív kitiltás.</li></ul>
+      </article>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <span>PathForge 1.0.0 · Portable LAN mesh</span>
+  <span class="warn">⚠️ AI-Generated Software Warning – LAN-on, saját felelősségre használd.</span>
+</footer>
+
+<div id="toasts"></div>
+<div class="drop-overlay hidden" id="drop-overlay"><div>Húzd ide a fájlokat<br><span class="muted">a feltöltés azonnal indul</span></div></div>
+<script src="/assets/app.js"></script>
+</body>
+</html>
