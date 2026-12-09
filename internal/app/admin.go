@@ -16,6 +16,37 @@ const (
 	adminRateLimit = 6
 )
 
+// AdminGrant kulcs nélkül ad admin tokent a helyi, megbízható webes felületnek.
+// A szerver csak 127.0.0.1-re figyel, ezért a helyi felület nem igényel kulcsot,
+// és ehhez semmilyen rendszerszintű (UAC / adminisztrátori) jog nem kell.
+func (a *App) AdminGrant(ip string) (string, time.Time, error) {
+	if ip == "" {
+		ip = "local"
+	}
+	return a.issueAdminToken(time.Now(), ip)
+}
+
+// issueAdminToken létrehoz és regisztrál egy admin tokent.
+func (a *App) issueAdminToken(now time.Time, ip string) (string, time.Time, error) {
+	var raw [24]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", time.Time{}, err
+	}
+	token := hex.EncodeToString(raw[:])
+	exp := now.Add(AdminTokenTTL)
+	a.mu.Lock()
+	for t, e := range a.adminTokens {
+		if now.After(e) {
+			delete(a.adminTokens, t)
+		}
+	}
+	a.adminTokens[token] = exp
+	a.mu.Unlock()
+	a.logf("admin belépés (%s)", ip)
+	a.Publish("state", "admin", nil)
+	return token, exp, nil
+}
+
 // AdminLogin ellenőrzi a privát admin kulcsot és admin tokent ad.
 func (a *App) AdminLogin(key, ip string) (string, time.Time, error) {
 	if ip == "" {
@@ -43,23 +74,7 @@ func (a *App) AdminLogin(key, ip string) (string, time.Time, error) {
 		a.logf("sikertelen admin belépési kísérlet (%s)", ip)
 		return "", time.Time{}, errors.New("érvénytelen admin kulcs")
 	}
-	var raw [24]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		return "", time.Time{}, err
-	}
-	token := hex.EncodeToString(raw[:])
-	exp := now.Add(AdminTokenTTL)
-	a.mu.Lock()
-	for t, e := range a.adminTokens {
-		if now.After(e) {
-			delete(a.adminTokens, t)
-		}
-	}
-	a.adminTokens[token] = exp
-	a.mu.Unlock()
-	a.logf("admin belépés (%s)", ip)
-	a.Publish("state", "admin", nil)
-	return token, exp, nil
+	return a.issueAdminToken(now, ip)
 }
 
 // AdminLogout érvényteleníti az admin tokent.

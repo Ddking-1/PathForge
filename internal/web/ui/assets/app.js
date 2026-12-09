@@ -222,7 +222,7 @@
       } else if (remote) {
         actions += `<button class="btn primary small" data-join="${esc(remote.host_id)}">Csatlakozás – ${esc(remote.host_name)}</button>`;
       } else if (g.detected) {
-        const canHost = !!d.game_admin;
+        const canHost = !!d.game_admin || !!d.is_admin;
         actions += `<button class="btn primary small" data-host="${esc(g.key)}"${canHost ? "" : " disabled title=\"A szobában való hosztoláshoz Game Admin jog kell\""}>Hosztolás</button>`;
         actions += `<button class="btn small" data-host="${esc(g.key)}" data-self="1" title="Csak helyben indul, a szoba nem látja">Saját játék</button>`;
       } else if (g.auto_install) {
@@ -293,7 +293,9 @@
     $("#admin-locked").classList.toggle("hidden", !locked);
     $("#admin-panel").classList.toggle("hidden", locked);
     if (!locked) {
-      $("#admin-ttl").textContent = "Admin munkamenet: még " + Math.max(0, Math.round(d.admin_ttl / 60)) + " perc";
+      $("#admin-ttl").textContent = d.admin_mode === "local"
+        ? "Helyi admin – nincs szükség kulcsra, nincs lejárat."
+        : "Admin munkamenet: még " + Math.max(0, Math.round(d.admin_ttl / 60)) + " perc";
       const host = $("#admin-peers");
       const list = d.peers.filter(p => p.connected);
       if (!list.length) {

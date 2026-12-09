@@ -91,6 +91,7 @@ type StateView struct {
 	UptimeSec    int64               `json:"uptime_sec"`
 	GameAdmin    bool                `json:"game_admin"`
 	IsAdmin      bool                `json:"is_admin"`
+	AdminMode    string              `json:"admin_mode"`
 	AdminTTL     int64               `json:"admin_ttl"`
 	Methods      []string            `json:"methods"`
 	Discovery    discovery.Status    `json:"discovery"`
@@ -112,7 +113,7 @@ type StateView struct {
 }
 
 // Snapshot összeállítja a webes állapotképet az adott admin tokennel.
-func (a *App) Snapshot(token string) StateView {
+func (a *App) Snapshot(token string, local bool) StateView {
 	a.mu.RLock()
 	name := a.Cfg.Username
 	room := a.Cfg.Room
@@ -199,11 +200,18 @@ func (a *App) Snapshot(token string) StateView {
 		blocked = append(blocked, BlockedView{ID: id, Name: a.PeerNameLocked(id), Until: until, Seconds: until - now.Unix()})
 	}
 	sort.Slice(blocked, func(i, j int) bool { return blocked[i].Until < blocked[j].Until })
-	isAdmin := false
+	isAdmin := local
+	mode := ""
 	ttl := int64(0)
+	if local {
+		mode = "local"
+	}
 	if exp, ok := a.adminTokens[token]; ok && now.Before(exp) {
 		isAdmin = true
 		ttl = int64(exp.Sub(now).Seconds())
+		if mode == "" {
+			mode = "token"
+		}
 	}
 	a.mu.RUnlock()
 
@@ -216,7 +224,7 @@ func (a *App) Snapshot(token string) StateView {
 		IPs: append([]string(nil), a.IPs...), PublicIP: publicIP, PublicUDP: publicUDP, STUNStatus: stunStatus,
 		TCPPort: tcpPort, QUICPort: quicPort, WebPort: webPort, Room: room,
 		UptimeSec: int64(time.Since(a.Start).Seconds()), GameAdmin: localAdmin, IsAdmin: isAdmin,
-		AdminTTL: ttl, Methods: a.methods(), Discovery: disc, Peers: peerViews, Chat: chat,
+		AdminMode: mode, AdminTTL: ttl, Methods: a.methods(), Discovery: disc, Peers: peerViews, Chat: chat,
 		Games: a.GameViews(), Running: running, Remotes: remotes, Files: files, Downloads: downloads,
 		Hints: hints, Routes: routes, Blocked: blocked,
 		DownloadsDir: a.Paths.Downloads, SavesDir: a.Paths.SavesRoot, GamesDir: a.Paths.GamesDir,

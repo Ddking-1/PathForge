@@ -94,26 +94,16 @@ try {
   }
 
   $wrongStatus = 0
-  try {
-    Invoke-RestMethod -Uri "http://127.0.0.1:18787/api/admin/login" -Method Post -Body '{"key":"rossz"}' -ContentType "application/json" -TimeoutSec 5 | Out-Null
-  } catch {
-    $wrongStatus = $_.Exception.Response.StatusCode.value__
-  }
-  Check ($wrongStatus -eq 401) "Hibas admin kulcs elutasitva (401)"
+  $localState = Get-State 18787
+  Check ($localState.is_admin -eq $true) "Helyi admin kulcs nelkul (is_admin)"
+  Check ($localState.admin_mode -eq "local") "Helyi admin mod jelolve"
 
-  $adminKey = $env:PF_ADMIN_KEY
-  $token = ""
-  if (-not $adminKey) {
-    Write-Host "  SKIP admin teszt: allitsd be a PF_ADMIN_KEY kornyezeti valtozot" -ForegroundColor Yellow
-  } else {
-    $loginBody = @{ key = $adminKey } | ConvertTo-Json
-    $login = Invoke-RestMethod -Uri "http://127.0.0.1:18787/api/admin/login" -Method Post -Body $loginBody -ContentType "application/json" -TimeoutSec 5
-    $token = $login.token
-    Check ([bool]$token) "Privat admin kulcs elfogadva, token kiadva"
-    $adminState = Invoke-RestMethod -Uri "http://127.0.0.1:18787/api/state" -Headers @{ "X-Admin-Token" = $token } -TimeoutSec 5
-    Check ($adminState.is_admin -eq $true) "Admin token ervenyes a state lekerdezesben"
-    Check ($adminState.admin_ttl -gt 0) "Admin token TTL beallitva ($($adminState.admin_ttl) s)"
-  }
+  $login = Invoke-RestMethod -Uri "http://127.0.0.1:18787/api/admin/login" -Method Post -Body '{"key":""}' -ContentType "application/json" -TimeoutSec 5
+  $token = $login.token
+  Check ([bool]$token) "Helyi admin token kulcs nelkul kiadva"
+  $adminState = Invoke-RestMethod -Uri "http://127.0.0.1:18787/api/state" -Headers @{ "X-Admin-Token" = $token } -TimeoutSec 5
+  Check ($adminState.is_admin -eq $true) "Admin token ervenyes a state lekerdezesben"
+  Check ($adminState.admin_ttl -gt 0) "Admin token TTL beallitva ($($adminState.admin_ttl) s)"
 
   if ($peerBeta -and $token) {
     $roleBody = @{ peer_id = $peerBeta.id; enabled = $true } | ConvertTo-Json
