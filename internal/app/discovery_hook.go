@@ -8,7 +8,7 @@ import (
 	"pathforge/internal/proto"
 )
 
-func (a *App) onPeer(ann *proto.Announcement, srcIP, method string) {
+func (a *App) onPeer(ann *proto.Announcement, srcIP string, srcPort int, method string) {
 	if ann == nil || ann.ID == a.Ident.ID || (ann.TCPPort <= 0 && ann.QUICPort <= 0) {
 		return
 	}
@@ -48,6 +48,9 @@ func (a *App) onPeer(ann *proto.Announcement, srcIP, method string) {
 	p.GameAdmin = ann.GameAdmin
 	p.Methods = append([]string(nil), ann.Methods...)
 	p.Addr = ip
+	if srcPort > 0 && ip != "" && ip != "127.0.0.1" {
+		p.SrcAddr = net.JoinHostPort(ip, itoa(srcPort))
+	}
 	p.LastSeen = now
 	p.HasSession = a.sessions[ann.ID] != nil
 	blocked := a.Cfg.Blocked[ann.ID] > now.Unix()
@@ -136,4 +139,52 @@ func (a *App) onHint(h discovery.Hint) {
 		go a.tryPeer(matched, "")
 	}
 	a.Publish("state", "hint", h)
+}
+
+// onPunch a peer NAT-ataszto (lyukaszto) csomagja: a felado valodi, kulso
+// cime es QUIC portja. Erre a cimre azonnal lyukasztunk a sajat QUIC
+// socketunkrol, igy a peer valasza es a QUIC kezfalas beengedest kap a
+// tuzfalon/NAT-on, admin jog nelkul. Akkor is mukodik, ha a peer altal
+// hirdetett port elavult vagy a hirdetes nem jut at.
+func (a *App) onPunch(id, ip string, srcPort, quicPort int) {
+	if id == "" || id == a.Ident.ID || ip == "" {
+		return
+	}
+	punchAddr := ""
+	if quicPort > 0 {
+		punchAddr = net.JoinHostPort(ip, itoa(quicPort))
+	}
+	learned := ""
+	name := ""
+	a.mu.Lock()
+	p := a.nearby[id]
+	if p == nil {
+		p = &Peer{ID: id, FirstSeen: time.Now()}
+		a.nearby[id] = p
+	}
+	if quicPort > 0 {
+		p.QUICPort = quicPort
+	}
+	if srcPort > 0 {
+		addr := net.JoinHostPort(ip, itoa(srcPort))
+		if p.SrcAddr != addr {
+			if p.SrcAddr == "" {
+				learned = addr
+				name = cleanRemoteName(p.Name)
+			}
+			p.SrcAddr = addr
+		}
+	}
+	if p.Addr == "" {
+		p.Addr = ip
+	}
+	p.LastSeen = time.Now()
+	ql := a.quicLn
+	a.mu.Unlock()
+	if learned != "" {
+		a.logf("NAT-utvonal tanulva: %s (%s)", name, learned)
+	}
+	if punchAddr != "" && ql != nil {
+		_ = ql.Punch(punchAddr)
+	}
 }

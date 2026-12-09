@@ -16,7 +16,7 @@ import (
 
 const (
 	AppName       = "PathForge"
-	Version       = "1.0.3"
+	Version       = "1.0.5"
 	DefaultWeb    = 8787
 	DefaultRoom   = "lan"
 	MaxNameLength = 24

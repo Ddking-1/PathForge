@@ -23,7 +23,7 @@ A PathForge egyetlen `PathForge.exe`, ami elindulás után megnyit egy helyi web
 
 ### Fő funkciók
 
-- **Automatikus felderítés**: IPv6 link-local multicast, mDNS, broadcast, TCP/UDP próbák, STUN, opcionális QUIC/HTTP3 álca, 256-portos UDP hole punch, passzív nyomok (DNS cache, netstat, LLMNR, SSDP, NBNS).
+- **Automatikus felderítés**: IPv6 link-local multicast, mDNS, broadcast, **unicast alhálózat-kopogtatás** (a routeren is átmegy), TCP/UDP próbák, STUN, opcionális QUIC/HTTP3 álca, UDP hole punch, **valódi NAT-cím tanulás** (a peer lyukasztó csomagjából), passzív nyomok (DNS cache, netstat, LLMNR, SSDP, NBNS).
 - **Titkosított kapcsolat**: TLS 1.3 + yamux multiplexálás, Ed25519 identitás, TOFU kulcs-pin.
 - **Telemetria és admin**: admin kulccsal (lásd lent) látható minden kliens névvel, hostnévvel, IP-kkel, publikus IP-vel, OS-verzióval, kapcsolattípussal, pinggel és aktuális játékkal. Kirúgás (5 perces kitiltás), Game Admin jog adása/elvétele, szoba újraindítása.
 - **Chat és fájlátvitel**: szobachat, drag & drop fájlküldés; a fogadott fájlok ide kerülnek: `%USERPROFILE%\Downloads\PathForge`.
@@ -47,12 +47,16 @@ A PathForge egyetlen `PathForge.exe`, ami elindulás után megnyit egy helyi web
 
 ### Hálózati mód és tűzfal (Windows admin nélkül)
 
-A program induláskor kiolvassa a Windows tűzfal szabályait (registry, admin jog nélkül), és csak akkor nyit figyelő portot, ha a bejövő forgalom már engedélyezett ehhez az exe-hez. Ha nincs engedély (vagy tiltó szabály van), **passzív módban** indul: nem nyit portot, nem kér UAC-t, a felület és a helyi funkciók továbbra is működnek. A felület tetején megjelenő sávon a **Hálózati mód bekapcsolása** gombbal lehet portot nyitni; ha a Windows ilyenkor engedélyt kér és elutasítod, a program nem áll le, csak passzív marad.
+A program induláskor kiolvassa a Windows tűzfal szabályait (registry, admin jog nélkül). Ha a bejövő forgalom engedélyezett az exe-hez, **teljes módban** indul (TCP + QUIC). Ha nincs engedély (vagy tiltó szabály van), automatikusan **tűzfal-barát UDP módba** vált: csak UDP/QUIC socketet nyit, TCP figyelőt nem, így a Windows **nem kér engedélyt**. A kapcsolat a két fél kimenő UDP csomagjaival (lyukasztással) jön létre, admin nélkül is. A felület tetején megjelenő sávon a **Teljes hálózati mód (TCP) bekapcsolása** gombbal lehet utólag TCP figyelőt nyitni.
 
-- `-listen auto` (alap): a tűzfal-státusz dönt.
-- `-listen on`: mindenképp megpróbál figyelő portot nyitni.
+Ha a két gép nem egy alhálózaton van (a broadcast nem megy át a routeren), a program **unicast kopogtatással** végigkérdezi a helyi /24-es tartományt, és a peer hirdetése mellé küldött **lyukasztó csomagból megtanulja a másik fél valódi, külső IP:port párját**, majd arra küldi a QUIC lyukasztást. Így a NAT mögötti, „elzártabb" gép is elérhető, továbbra is admin és UAC nélkül.
+
+Amit ez **nem** tud: hamis forrás-címet (spoofing) beállítani – ahhoz nyers socket és admin jog kellene. A sikeres áttörés mindig kölcsönös, kimenő forgalmon alapul, ezért nem is kell hozzá emelés.
+
+- `-listen auto` (alap): a tűzfal-státusz dönt (engedélyezett → teljes, tiltott/ismeretlen → UDP).
+- `-listen on`: mindenképp teljes mód (TCP + QUIC).
 - `-listen off`: soha nem nyit portot.
-- `-fix-firewall`: opcionális, egyszeri UAC-os segéd, ami allow szabályt ad az exe-hez. Nem kötelező.
+- `-fix-firewall`: opcionális, egyszeri UAC-os segéd, ami allow szabályt ad az exe-hez. Nem kötelező, a program enélkül is működik.
 
 ### Játékok
 

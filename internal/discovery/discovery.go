@@ -25,6 +25,8 @@ const (
 	MDNSPort      = 5353
 	registryTTL   = 20 * time.Second
 	MaxPacket     = 32 * 1024
+	// punchMagic a lyukasztó (NAT-áttörő) csomag előtagja.
+	punchMagic = "PFPUNCH3|"
 )
 
 var (
@@ -76,10 +78,17 @@ type Options struct {
 	Room     string
 	Port     int
 	Get      func() *proto.Announcement
-	OnPeer   func(ann *proto.Announcement, srcIP, method string)
-	OnMDNS   func(p MDNSPeer)
-	OnHint   func(h Hint)
-	Log      *slog.Logger
+	// OnPeer a hálózaton látott példány. A srcIP/srcPort a csomag valódi
+	// forrás-címét adja: ezen a porton a peer már kifelé kommunikált, ezért
+	// ide visszaküldött csomag a tűzfalon is átjut (állapotkövetés).
+	OnPeer func(ann *proto.Announcement, srcIP string, srcPort int, method string)
+	// OnPunch a peer lyukasztó csomagja: a feladó valódi (külső) IP-je és
+	// forrás-portja, valamint a QUIC portja. Erre a címre visszalyukasztva
+	// a NAT/tűzfal beengedi a QUIC kapcsolatot, admin jog nélkül.
+	OnPunch func(id, ip string, srcPort, quicPort int)
+	OnMDNS  func(p MDNSPeer)
+	OnHint  func(h Hint)
+	Log     *slog.Logger
 }
 
 type Discovery struct {
@@ -210,6 +219,8 @@ func (d *Discovery) Start(parent context.Context) error {
 	d.wg.Add(1)
 	go d.loop()
 	d.wg.Add(1)
+	go d.sweepLoop()
+	d.wg.Add(1)
 	go d.passiveScan()
 	return nil
 }
@@ -293,6 +304,117 @@ func (d *Discovery) loop() {
 	}
 }
 
+// sweepLoop a helyi alhálózatok minden címére közvetlen (unicast) hirdetést
+// küld. A broadcast a routeren nem megy át, a unicast viszont igen, így a
+// másik alhálózaton/VLAN-ban lévő példány is megtalálható. Csak kimenő
+// forgalom, ezért a Windows tűzfal nem kér engedélyt hozzá.
+func (d *Discovery) sweepLoop() {
+	defer d.wg.Done()
+	// Az első kör azonnal, hogy a kapcsolat gyorsan létrejöjjön.
+	d.sweep()
+	t := time.NewTicker(20 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-d.ctx.Done():
+			return
+		case <-t.C:
+			d.sweep()
+		}
+	}
+}
+
+// sweep egy kör unicast hirdetés a helyi hálózatokra.
+func (d *Discovery) sweep() {
+	ann := d.current()
+	if ann == nil {
+		return
+	}
+	payload, err := json.Marshal(ann)
+	if err != nil {
+		return
+	}
+	packet := append([]byte(proto.Magic), payload...)
+	d.mu.Lock()
+	c4 := d.conn4
+	d.mu.Unlock()
+	if c4 == nil {
+		return
+	}
+	for _, ip := range sweepTargets() {
+		_, _ = c4.WriteToUDP(packet, &net.UDPAddr{IP: ip, Port: d.opts.Port})
+	}
+	if punch := d.punchPacket(ann); punch != nil {
+		for _, ip := range sweepTargets() {
+			_, _ = c4.WriteToUDP(punch, &net.UDPAddr{IP: ip, Port: d.opts.Port})
+		}
+	}
+	d.setStatus(func(s *Status) { s.LastSend = time.Now().Unix() })
+}
+
+// sweepTargets a helyi IPv4 alhálózatok gazdagépeit adja vissza (max /24,
+// legfeljebb 2 interfész), kihagyva a saját címeket és a hálózati/broadcast
+// címet. A cél az, hogy a router mögötti szomszédos alhálózatok is elérhetők
+// legyenek broadcast nélkül.
+func sweepTargets() []net.IP {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+	self := map[string]bool{}
+	var prefixes []*net.IPNet
+	for _, iface := range ifaces {
+		addrs, _ := iface.Addrs()
+		for _, a := range addrs {
+			ip, ipnet, err := net.ParseCIDR(a.String())
+			if err != nil || ip.To4() == nil {
+				continue
+			}
+			self[ip.String()] = true
+			if iface.Flags&net.FlagLoopback != 0 {
+				continue
+			}
+			prefixes = append(prefixes, ipnet)
+		}
+	}
+	if len(prefixes) > 2 {
+		prefixes = prefixes[:2]
+	}
+	seen := map[string]bool{}
+	var out []net.IP
+	for _, ipnet := range prefixes {
+		base := ipnet.IP.To4()
+		if base == nil {
+			continue
+		}
+		ones, bits := ipnet.Mask.Size()
+		if bits != 32 {
+			continue
+		}
+		// Csak /23-/32 tartományt járunk be, hogy ne küldjünk több ezer csomagot.
+		if ones < 23 {
+			continue
+		}
+		size := 1 << uint(32-ones)
+		if size > 512 {
+			size = 512
+		}
+		network := binary.BigEndian.Uint32(base) & binary.BigEndian.Uint32(ipnet.Mask)
+		for i := 1; i < size-1; i++ {
+			v := network + uint32(i)
+			b := make(net.IP, 4)
+			binary.BigEndian.PutUint32(b, v)
+			s := b.String()
+			if self[s] || seen[s] {
+				continue
+			}
+			seen[s] = true
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
 func (d *Discovery) current() *proto.Announcement {
 	if d.opts.Get == nil {
 		return nil
@@ -325,7 +447,33 @@ func (d *Discovery) announce() {
 			_, _ = c6.WriteToUDP(packet, &net.UDPAddr{IP: net.ParseIP("ff02::1"), Port: d.opts.Port, Zone: zone})
 		}
 	}
+	if punch := d.punchPacket(ann); punch != nil {
+		if c4 != nil {
+			_, _ = c4.WriteToUDP(punch, &net.UDPAddr{IP: net.IPv4bcast, Port: d.opts.Port})
+			for _, b := range interfaceBroadcasts() {
+				_, _ = c4.WriteToUDP(punch, &net.UDPAddr{IP: b, Port: d.opts.Port})
+			}
+		}
+		if c6 != nil {
+			for _, zone := range ipv6Zones() {
+				_, _ = c6.WriteToUDP(punch, &net.UDPAddr{IP: net.ParseIP("ff02::1"), Port: d.opts.Port, Zone: zone})
+			}
+		}
+	}
 	d.setStatus(func(s *Status) { s.LastSend = time.Now().Unix() })
+}
+
+// punchPacket a NAT-áttörő csomag: a saját azonosító és a QUIC port.
+// A fogadó ebből megtudja a feladó valódi (külső) címét.
+func (d *Discovery) punchPacket(ann *proto.Announcement) []byte {
+	if ann == nil {
+		return nil
+	}
+	body, err := json.Marshal(map[string]interface{}{"id": ann.ID, "quic": ann.QUICPort})
+	if err != nil {
+		return nil
+	}
+	return append([]byte(punchMagic), body...)
 }
 
 func (d *Discovery) readLoop(conn *net.UDPConn, method string) {
@@ -350,7 +498,27 @@ func (d *Discovery) readLoop(conn *net.UDPConn, method string) {
 }
 
 func (d *Discovery) handlePacket(b []byte, src *net.UDPAddr, method string) {
-	if len(b) < len(proto.Magic)+2 || !bytes.HasPrefix(b, []byte(proto.Magic)) || len(b) > MaxPacket {
+	if len(b) > MaxPacket {
+		return
+	}
+	// Lyukasztó csomag: nem hirdetés, csak a feladó valódi címét tanuljuk meg.
+	if bytes.HasPrefix(b, []byte(punchMagic)) {
+		var p struct {
+			ID   string `json:"id"`
+			QUIC int    `json:"quic"`
+		}
+		if json.Unmarshal(b[len(punchMagic):], &p) != nil {
+			return
+		}
+		if p.ID == "" || p.ID == d.opts.Identity.ID || src == nil {
+			return
+		}
+		if d.opts.OnPunch != nil {
+			d.opts.OnPunch(p.ID, src.IP.String(), src.Port, p.QUIC)
+		}
+		return
+	}
+	if len(b) < len(proto.Magic)+2 || !bytes.HasPrefix(b, []byte(proto.Magic)) {
 		return
 	}
 	var ann proto.Announcement
@@ -367,14 +535,16 @@ func (d *Discovery) handlePacket(b []byte, src *net.UDPAddr, method string) {
 		return
 	}
 	ip := ""
+	srcPort := 0
 	if src != nil {
 		ip = src.IP.String()
+		srcPort = src.Port
 	}
 	d.mu.Lock()
 	d.status.PeersSeen++
 	d.mu.Unlock()
 	if d.opts.OnPeer != nil {
-		d.opts.OnPeer(&ann, ip, method)
+		d.opts.OnPeer(&ann, ip, srcPort, method)
 	}
 }
 
@@ -491,7 +661,7 @@ func (d *Discovery) readRegistry() {
 			continue
 		}
 		if d.opts.OnPeer != nil {
-			d.opts.OnPeer(e.Ann, "127.0.0.1", "local registry")
+			d.opts.OnPeer(e.Ann, "127.0.0.1", 0, "local registry")
 		}
 	}
 }

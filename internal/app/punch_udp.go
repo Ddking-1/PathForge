@@ -38,6 +38,14 @@ func (a *App) punchLoop() {
 				ips = append(ips, p.PublicIP)
 			}
 			n := 0
+			// A peer valódi forrás-címe (IP:port) a legjobb cél: ott már van
+			// kimenő állapot a peer tűzfalán/NAT-ján, ezért a válasz bejut.
+			if p.SrcAddr != "" {
+				if !seen[p.SrcAddr] {
+					seen[p.SrcAddr] = true
+					targets = append(targets, target{p.SrcAddr})
+				}
+			}
 			for _, ip := range ips {
 				if ip == "" || n >= 3 {
 					continue

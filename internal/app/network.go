@@ -142,7 +142,7 @@ func (a *App) startDiscovery() {
 	}
 	d := discovery.New(discovery.Options{
 		Identity: a.Ident, Room: room, Port: discovery.DiscoveryPort,
-		Get: a.Announcement, OnPeer: a.onPeer, OnMDNS: a.onMDNS, OnHint: a.onHint, Log: a.log,
+		Get: a.Announcement, OnPeer: a.onPeer, OnPunch: a.onPunch, OnMDNS: a.onMDNS, OnHint: a.onHint, Log: a.log,
 	})
 	a.mu.Lock()
 	a.discovery = d

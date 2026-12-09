@@ -37,19 +37,23 @@ type Options struct {
 }
 
 type Peer struct {
-	ID         string
-	Name       string
-	Hostname   string
-	OS         string
-	OSVersion  string
-	IPs        []string
-	PublicIP   string
-	TCPPort    int
-	QUICPort   int
-	WebPort    int
-	Game       string
-	GameAdmin  bool
-	Addr       string
+	ID        string
+	Name      string
+	Hostname  string
+	OS        string
+	OSVersion string
+	IPs       []string
+	PublicIP  string
+	TCPPort   int
+	QUICPort  int
+	WebPort   int
+	Game      string
+	GameAdmin bool
+	Addr      string
+	// SrcAddr a peer hirdetésének valódi forrása (IP:port). Ezen a porton a
+	// peer már kifelé küldött, ezért ide visszalyukasztva a tűzfal/NAT
+	// beengedi a választ - akkor is, ha a hirdetett port elérhetetlen.
+	SrcAddr    string
 	LastSeen   time.Time
 	FirstSeen  time.Time
 	OpenPorts  []int

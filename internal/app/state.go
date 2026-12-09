@@ -38,6 +38,9 @@ type PeerView struct {
 	IPs       []string `json:"ips"`
 	PublicIP  string   `json:"public_ip"`
 	Addr      string   `json:"addr"`
+	// SrcAddr a peer valódi (külső) forrás-címe, amelyre a NAT-áttörő
+	// lyukasztás irányul. Akkor hasznos, ha a hirdetett cím elavult.
+	SrcAddr   string   `json:"src_addr"`
 	TCPPort   int      `json:"tcp_port"`
 	QUICPort  int      `json:"quic_port"`
 	WebPort   int      `json:"web_port"`
@@ -157,6 +160,7 @@ func (a *App) Snapshot(token string) StateView {
 		pv := PeerView{
 			ID: p.ID, Name: p.Name, Hostname: p.Hostname, OS: p.OS, OSVersion: p.OSVersion,
 			IPs: append([]string(nil), p.IPs...), PublicIP: p.PublicIP, Addr: p.Addr,
+			SrcAddr: p.SrcAddr,
 			TCPPort: p.TCPPort, QUICPort: p.QUICPort, WebPort: p.WebPort,
 			Game: p.Game, GameAdmin: p.GameAdmin || a.Cfg.GameAdmins[p.ID],
 			RTTms: p.RTTms, Connected: a.sessions[p.ID] != nil,
