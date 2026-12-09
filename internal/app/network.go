@@ -283,7 +283,8 @@ func (a *App) reconnectLoop() {
 				if p.HasSession || p.Dialing || id == a.Ident.ID {
 					continue
 				}
-				if now.Sub(p.LastDial) < 5*time.Second {
+				// Sűrűbb ismétlés, hogy a kapcsolat gyorsan létrejöjjön.
+				if now.Sub(p.LastDial) < 2500*time.Millisecond {
 					continue
 				}
 				if until := a.Cfg.Blocked[id]; until > now.Unix() {

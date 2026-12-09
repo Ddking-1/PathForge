@@ -90,6 +90,8 @@ func New(a *app.App, port int) (*Server, error) {
 	mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true, "version": config.Version})
 	})
+	mux.HandleFunc("/api/report.json", s.handleReportJSON)
+	mux.HandleFunc("/api/report.md", s.handleReportMarkdown)
 	mux.HandleFunc("/ws", s.handleWS)
 	s.http = &http.Server{
 		Handler:           securityHeaders(mux),
@@ -198,6 +200,25 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.app.Snapshot(s.token(r)))
+}
+
+// handleReportJSON a diagnosztikai jelentést JSON-ban adja vissza.
+func (s *Server) handleReportJSON(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.app.Report(s.token(r)))
+}
+
+// handleReportMarkdown a jelentést olvasható Markdown szövegként adja vissza.
+func (s *Server) handleReportMarkdown(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+	_, _ = io.WriteString(w, s.app.Report(s.token(r)).Markdown)
 }
 
 func (s *Server) handleName(w http.ResponseWriter, r *http.Request) {

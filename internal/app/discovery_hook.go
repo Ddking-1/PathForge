@@ -71,6 +71,9 @@ func (a *App) onPeer(ann *proto.Announcement, srcIP string, srcPort int, method 
 	if len(ann.IPs) > 0 {
 		go a.probe(ann.IPs[0])
 	}
+	if ip != "" {
+		go a.addSweepTarget(ip)
+	}
 }
 
 func (a *App) onMDNS(p discovery.MDNSPeer) {
@@ -108,6 +111,7 @@ func (a *App) onMDNS(p discovery.MDNSPeer) {
 	}
 	a.applyRoute(p.ID, cleanRemoteName(p.Name), "mDNS", net.JoinHostPort(p.IP, itoa(port)), 0, true, "")
 	a.Publish("peers", "mdns", p.ID)
+	go a.addSweepTarget(p.IP)
 	go a.tryPeer(p.ID, "")
 }
 
@@ -178,6 +182,7 @@ func (a *App) onPunch(id, ip string, srcPort, quicPort int) {
 	if p.Addr == "" {
 		p.Addr = ip
 	}
+	go a.addSweepTarget(ip)
 	p.LastSeen = time.Now()
 	ql := a.quicLn
 	a.mu.Unlock()

@@ -10,13 +10,19 @@ import (
 // a Windows tűzfalban (és a NAT-ban) létrehoz egy állapotbejegyzést, így a peer
 // válasza már bejöhet rendszergazdai jog és engedélykérés nélkül.
 func (a *App) punchLoop() {
-	t := time.NewTicker(2 * time.Second)
+	// Az első 20 kör sűrűn (1 mp), hogy a lyuk gyorsan kialakuljon, utána 2,5 mp.
+	t := time.NewTicker(1 * time.Second)
 	defer t.Stop()
+	rounds := 0
 	for {
 		select {
 		case <-a.Ctx.Done():
 			return
 		case <-t.C:
+		}
+		rounds++
+		if rounds == 20 {
+			t.Reset(2500 * time.Millisecond)
 		}
 		a.mu.RLock()
 		ql := a.quicLn

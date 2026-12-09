@@ -38,20 +38,28 @@ var (
 
 // Status a felderítési csatornák állapota.
 type Status struct {
-	Running   bool     `json:"running"`
-	Broadcast bool     `json:"broadcast"`
-	Multicast bool     `json:"multicast4"`
-	IPv6      bool     `json:"multicast6"`
-	MDNS      bool     `json:"mdns"`
-	Registry  bool     `json:"registry"`
-	Passive   bool     `json:"passive"`
-	STUN      bool     `json:"stun"`
-	QUIC      bool     `json:"quic"`
-	HolePunch bool     `json:"hole_punch"`
-	LastSend  int64    `json:"last_send"`
-	LastRecv  int64    `json:"last_recv"`
-	PeersSeen int      `json:"peers_seen"`
-	Errors    []string `json:"errors,omitempty"`
+	Running   bool  `json:"running"`
+	Broadcast bool  `json:"broadcast"`
+	Multicast bool  `json:"multicast4"`
+	IPv6      bool  `json:"multicast6"`
+	MDNS      bool  `json:"mdns"`
+	Registry  bool  `json:"registry"`
+	Passive   bool  `json:"passive"`
+	STUN      bool  `json:"stun"`
+	QUIC      bool  `json:"quic"`
+	HolePunch bool  `json:"hole_punch"`
+	LastSend  int64 `json:"last_send"`
+	LastRecv  int64 `json:"last_recv"`
+	PeersSeen int   `json:"peers_seen"`
+	// Sweeps a lefutott unicast alhálózat-kopogtatások száma.
+	Sweeps int `json:"sweeps"`
+	// SweepTargets az utolsó körben megcímzett gazdagépek száma.
+	SweepTargets int `json:"sweep_targets"`
+	// Rejected a kriptográfiailag érvénytelen (hamisított) hirdetések száma.
+	Rejected int `json:"rejected"`
+	// RateLimited a forrás-IP szintű korlát miatt eldobott csomagok száma.
+	RateLimited int      `json:"rate_limited"`
+	Errors      []string `json:"errors,omitempty"`
 }
 
 // MDNSPeer az mDNS válaszból kinyert peer.
@@ -108,6 +116,19 @@ type Discovery struct {
 
 	status Status
 	hints  []Hint
+
+	// sweepExtra a peer-ek alapján felvett további célpontok (más alhálózatok).
+	sweepExtra map[string]bool
+	// sweepNow azonnali kopogtatást kér (új peer-cím érkezett).
+	sweepNow chan struct{}
+	// rate a forrás-IP szintű csomagkorlát számlálója.
+	rate map[string]*rateBucket
+}
+
+// rateBucket egy forrás-IP csomagszámlálója (másodperces ablak).
+type rateBucket struct {
+	sec int64
+	n   int
 }
 
 func New(opts Options) *Discovery {
@@ -120,10 +141,37 @@ func New(opts Options) *Discovery {
 	regDir := filepath.Join(os.TempDir(), "PathForge_LAN", "peers")
 	_ = os.MkdirAll(regDir, 0o755)
 	return &Discovery{
-		opts:    opts,
-		regDir:  regDir,
-		regFile: filepath.Join(regDir, opts.Identity.ID+".json"),
+		opts:       opts,
+		regDir:     regDir,
+		regFile:    filepath.Join(regDir, opts.Identity.ID+".json"),
+		sweepExtra: map[string]bool{},
+		rate:       map[string]*rateBucket{},
+		sweepNow:   make(chan struct{}, 1),
 	}
+}
+
+// AddTarget felvesz egy további unicast célpontot a kopogtatáshoz. Az app a
+// megismert peer-ek címeit adja át, így a szomszédos alhálózatok is
+// bekerülnek a keresésbe anélkül, hogy azokra broadcast menne.
+func (d *Discovery) AddTarget(ip string) {
+	ip = strings.TrimSpace(ip)
+	if ip == "" || net.ParseIP(ip) == nil {
+		return
+	}
+	d.mu.Lock()
+	if d.sweepExtra == nil {
+		d.sweepExtra = map[string]bool{}
+	}
+	if len(d.sweepExtra) < 1024 {
+		if !d.sweepExtra[ip] {
+			d.sweepExtra[ip] = true
+			select {
+			case d.sweepNow <- struct{}{}:
+			default:
+			}
+		}
+	}
+	d.mu.Unlock()
 }
 
 func (d *Discovery) Status() Status {
@@ -310,8 +358,18 @@ func (d *Discovery) loop() {
 // forgalom, ezért a Windows tűzfal nem kér engedélyt hozzá.
 func (d *Discovery) sweepLoop() {
 	defer d.wg.Done()
-	// Az első kör azonnal, hogy a kapcsolat gyorsan létrejöjjön.
-	d.sweep()
+	// Az első körök sűrűn (gyors kapcsolat), majd ritkulva, végül 20 mp-enként.
+	delays := []time.Duration{0, 1500 * time.Millisecond, 4 * time.Second, 8 * time.Second}
+	for _, dl := range delays {
+		if dl > 0 {
+			select {
+			case <-d.ctx.Done():
+				return
+			case <-time.After(dl):
+			}
+		}
+		d.sweep()
+	}
 	t := time.NewTicker(20 * time.Second)
 	defer t.Stop()
 	for {
@@ -320,11 +378,14 @@ func (d *Discovery) sweepLoop() {
 			return
 		case <-t.C:
 			d.sweep()
+		case <-d.sweepNow:
+			d.sweep()
 		}
 	}
 }
 
 // sweep egy kör unicast hirdetés a helyi hálózatokra.
+// sweep egy kör unicast hirdetés a helyi hálózatokra és a felvett célpontokra.
 func (d *Discovery) sweep() {
 	ann := d.current()
 	if ann == nil {
@@ -335,27 +396,62 @@ func (d *Discovery) sweep() {
 		return
 	}
 	packet := append([]byte(proto.Magic), payload...)
+	punch := d.punchPacket(ann)
 	d.mu.Lock()
 	c4 := d.conn4
+	extra := make([]net.IP, 0, len(d.sweepExtra))
+	for ip := range d.sweepExtra {
+		if v := net.ParseIP(ip); v != nil && v.To4() != nil {
+			extra = append(extra, v.To4())
+		}
+	}
 	d.mu.Unlock()
 	if c4 == nil {
 		return
 	}
-	for _, ip := range sweepTargets() {
-		_, _ = c4.WriteToUDP(packet, &net.UDPAddr{IP: ip, Port: d.opts.Port})
+	// Duplikátumok kiszűrése: ugyanarra a címre ne menjen kétszer a csomag.
+	all := append(sweepTargets(), extra...)
+	uniq := make([]net.IP, 0, len(all))
+	seen := make(map[string]bool, len(all))
+	for _, ip := range all {
+		s := ip.String()
+		if seen[s] {
+			continue
+		}
+		seen[s] = true
+		uniq = append(uniq, ip)
 	}
-	if punch := d.punchPacket(ann); punch != nil {
-		for _, ip := range sweepTargets() {
+	targets := uniq
+	for i, ip := range targets {
+		_, _ = c4.WriteToUDP(packet, &net.UDPAddr{IP: ip, Port: d.opts.Port})
+		if punch != nil {
 			_, _ = c4.WriteToUDP(punch, &net.UDPAddr{IP: ip, Port: d.opts.Port})
 		}
+		// Kis ütemezés: ne egyszerre menjen ki néhány száz csomag.
+		if i%32 == 31 {
+			select {
+			case <-d.ctx.Done():
+				return
+			case <-time.After(2 * time.Millisecond):
+			}
+		}
 	}
-	d.setStatus(func(s *Status) { s.LastSend = time.Now().Unix() })
+	d.setStatus(func(s *Status) {
+		s.LastSend = time.Now().Unix()
+		s.Sweeps++
+		s.SweepTargets = len(targets)
+	})
 }
 
 // sweepTargets a helyi IPv4 alhálózatok gazdagépeit adja vissza (max /24,
 // legfeljebb 2 interfész), kihagyva a saját címeket és a hálózati/broadcast
 // címet. A cél az, hogy a router mögötti szomszédos alhálózatok is elérhetők
 // legyenek broadcast nélkül.
+// ours24 a megadott cím /24-es hálózatának első oktettjeit adja vissza.
+func ours24(b []byte) []byte {
+	return []byte{b[0], b[1], b[2], 0}
+}
+
 func sweepTargets() []net.IP {
 	ifaces, err := net.Interfaces()
 	if err != nil {
@@ -391,9 +487,12 @@ func sweepTargets() []net.IP {
 		if bits != 32 {
 			continue
 		}
-		// Csak /23-/32 tartományt járunk be, hogy ne küldjünk több ezer csomagot.
-		if ones < 23 {
-			continue
+		// A saját /24-en belül kopogtatunk. Ha a hálózat szélesebb (pl. /20),
+		// akkor is csak a saját /24-et járjuk be, hogy ne menjen több ezer csomag.
+		if ones < 24 {
+			base = ours24(base)
+			ipnet = &net.IPNet{IP: base, Mask: net.CIDRMask(24, 32)}
+			ones = 24
 		}
 		size := 1 << uint(32-ones)
 		if size > 512 {
@@ -497,8 +596,45 @@ func (d *Discovery) readLoop(conn *net.UDPConn, method string) {
 	}
 }
 
+// allow forrás-IP szintű csomagkorlát: egy IP-től másodpercenként legfeljebb
+// 512 csomagot fogadunk el. Ez megvédi a felderítést egy elárasztásos
+// (flood) próbálkozástól, és nem zavarja a normál működést.
+func (d *Discovery) allow(src *net.UDPAddr) bool {
+	if src == nil {
+		return true
+	}
+	key := src.IP.String()
+	now := time.Now().Unix()
+	d.mu.Lock()
+	if d.rate == nil {
+		d.rate = map[string]*rateBucket{}
+	}
+	b := d.rate[key]
+	if b == nil || b.sec != now {
+		if len(d.rate) > 512 {
+			for k, v := range d.rate {
+				if v.sec != now {
+					delete(d.rate, k)
+				}
+			}
+		}
+		b = &rateBucket{sec: now}
+		d.rate[key] = b
+	}
+	b.n++
+	over := b.n > 512
+	if over {
+		d.status.RateLimited++
+	}
+	d.mu.Unlock()
+	return !over
+}
+
 func (d *Discovery) handlePacket(b []byte, src *net.UDPAddr, method string) {
 	if len(b) > MaxPacket {
+		return
+	}
+	if !d.allow(src) {
 		return
 	}
 	// Lyukasztó csomag: nem hirdetés, csak a feladó valódi címét tanuljuk meg.
@@ -526,6 +662,9 @@ func (d *Discovery) handlePacket(b []byte, src *net.UDPAddr, method string) {
 		return
 	}
 	if err := ann.Verify(time.Now()); err != nil {
+		// Hamisított vagy lejárt hirdetés: nem fogadjuk el, de számoljuk,
+		// hogy a jelentésben látszódjon az ilyen próbálkozás.
+		d.setStatus(func(s *Status) { s.Rejected++ })
 		return
 	}
 	if ann.ID == d.opts.Identity.ID {
