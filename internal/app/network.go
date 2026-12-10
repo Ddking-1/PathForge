@@ -359,6 +359,23 @@ func (a *App) tryPeer(id, viaRelay string) {
 		}
 		add(peer.Addr)
 	}
+	// Saját végpont kiszűrése: elavult registry- vagy útvonal-bejegyzés a
+	// 127.0.0.1-re mutathat, ahol a saját figyelőnk válaszol. Az ilyen "peer"
+	// valójában saját magunk, a kapcsolódás végtelen újrapróbálkozást okozna.
+	a.mu.RLock()
+	ownTCP, ownQUIC := a.tcpPort, a.quicPort
+	a.mu.RUnlock()
+	filtered := attempts[:0]
+	for _, at := range attempts {
+		loopback := at.addr == "localhost" || (net.ParseIP(at.addr) != nil && net.ParseIP(at.addr).IsLoopback())
+		if loopback &&
+			((at.kind == "quic" && ownQUIC > 0 && at.port == ownQUIC) ||
+				(at.kind != "quic" && ownTCP > 0 && at.port == ownTCP)) {
+			continue
+		}
+		filtered = append(filtered, at)
+	}
+	attempts = filtered
 	if len(attempts) == 0 {
 		return
 	}

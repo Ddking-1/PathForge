@@ -267,6 +267,12 @@ func New(opt Options) (*App, error) {
 	return a, nil
 }
 
+// LogNote külső (main) üzenetet ír a naplóba, hogy az indulás/leállás is
+// nyomot hagyjon a pathforge.log fájlban.
+func (a *App) LogNote(format string, args ...interface{}) {
+	a.logf(format, args...)
+}
+
 func (a *App) logf(format string, args ...interface{}) {
 	text := fmt.Sprintf(format, args...)
 	a.log.Info(text)

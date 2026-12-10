@@ -55,6 +55,12 @@ func (a *App) establishSession(ctx context.Context, conn *netx.Conn, inbound boo
 	if remoteHello.ID != conn.PeerID || remoteHello.Pub != conn.PubB64 {
 		return nil, errors.New("a TLS identitás és a hello nem egyezik")
 	}
+	// Ha a kapcsolat a saját magunkhoz vezet (elavult registry/útvonal-bejegyzés
+	// miatt a 127.0.0.1-en a saját figyelőnket értük el), ne hozzunk létre
+	// önmagunkkal munkamenetet: az végtelen újrapróbálkozást és naplóáradatot okoz.
+	if remoteHello.ID == a.Ident.ID {
+		return nil, errors.New("önkapcsolat: a peer a saját példányunk")
+	}
 	remoteHello.Name = cleanRemoteName(remoteHello.Name)
 	_ = ctrl.SetDeadline(time.Time{})
 

@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"time"
 
+	"runtime/debug"
+
 	"pathforge/internal/app"
 	"pathforge/internal/config"
 	"pathforge/internal/elevate"
@@ -79,6 +81,13 @@ func main() {
 		fatal(err)
 	}
 
+	// Összeomlás-napló: a Go runtime pánik/fatális hiba kimenetét ide írja,
+	// így a néma leállásoknak is marad nyoma a következő indítás után.
+	if f, err := os.OpenFile(filepath.Join(a.Paths.DataDir, "pathforge-crash.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
+		_ = debug.SetCrashOutput(f, debug.CrashOptions{})
+	}
+	a.LogNote("PathForge elindult (pid=%d, verzió=%s)", os.Getpid(), config.Version)
+
 	if err := app.InitGameAssets(a.Paths.GamesDir); err != nil {
 		a.Publish("toast", "games", "A games mappa előkészítése részben sikertelen: "+err.Error())
 	}
@@ -134,6 +143,7 @@ func main() {
 	case <-timeout:
 	}
 
+	a.LogNote("PathForge leáll (pid=%d)", os.Getpid())
 	srv.Close()
 	a.Close()
 }

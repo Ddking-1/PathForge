@@ -72,10 +72,13 @@ func Catalog() []Profile {
 			Note:   "Dedikált szerver (hedgewars-server) a 46631/TCP porton; a kliens a 127.0.0.1 címre csatlakozik.",
 			Exe:    []string{"hedgewars.exe", "Hedgewars.exe"},
 			Server: []string{"hedgewars-server.exe", "Hedgewars-server.exe"},
-			Port:   46631, Protocol: "tcp", ConfigKind: "generic", Dedicated: true, AutoConnect: true, NoAccount: true,
+			Port:   46631, Protocol: "tcp", ConfigKind: "hedgewars", Dedicated: true, AutoConnect: true, NoAccount: true,
 			FlexiblePort: true,
 			HostArgs:     []string{"-p", "{PORT}", "--dedicated=True"},
-			JoinArgs:     []string{"--connect", "127.0.0.1:{PORT}"},
+			// A Hedgewars 1.0.0 a --connect helyett kapcsolat-stringet vár, és
+			// csak akkor lép be automatikusan, ha az a legelső argumentum. A
+			// --config-dir a felhasználói adatokat a mentésmappába izolálja.
+			JoinArgs: []string{"hwplay://127.0.0.1:{PORT}", "--config-dir={CONFIG_DIR}"},
 		},
 		{
 			Key: "openra", Name: "OpenRA", Genre: "Klasszikus RTS", Folder: "OpenRA",
@@ -86,8 +89,11 @@ func Catalog() []Profile {
 			Server: []string{"OpenRA.Server.exe"},
 			Port:   1234, Protocol: "tcp", ConfigKind: "openra", Dedicated: true, AutoConnect: true, NoAccount: true, AutoInstall: true,
 			FlexiblePort: true,
-			HostArgs:     []string{"Game.Mod=ra", "Server.ListenPort={PORT}", "Server.Name={NAME} PathForge", "Server.AdvertiseOnline=False", "Server.Discovery=False"},
-			JoinArgs:     []string{"Game.Mod=ra", "Launch.Connect=127.0.0.1:{PORT}"},
+			// A kliens launcher szóköznél elvágja az értéket, ezért ott a
+			// beágyazott idézőjel kell; az OpenRA.Server viszont szó szerint
+			// veszi az argumentumot, ezért ott idézőjel nélkül kell átadni.
+			HostArgs: []string{"Game.Mod=ra", "Engine.SupportDir={OPENRA_SUPPORT}", "Server.ListenPort={PORT}", "Server.Name={NAME} PathForge", "Server.AdvertiseOnline=False", "Server.Discovery=False"},
+			JoinArgs: []string{"Game.Mod=ra", "Engine.SupportDir=\"{OPENRA_SUPPORT}\"", "Launch.Connect=127.0.0.1:{PORT}"},
 		},
 		{
 			Key: "luanti", Name: "Luanti (Minetest)", Genre: "Sandbox építős", Folder: "Luanti",
@@ -109,18 +115,19 @@ func Catalog() []Profile {
 			Server: []string{"wesnothd.exe"},
 			Port:   15000, Protocol: "tcp", ConfigKind: "wesnoth", Dedicated: true, AutoConnect: true, NoAccount: true, AutoInstall: true,
 			FlexiblePort: true,
-			HostArgs:     []string{"--port", "{PORT}", "--keepalive"},
-			JoinArgs:     []string{"--multiplayer", "--connect", "127.0.0.1:{PORT}", "--username", "{NAME}"},
+			HostArgs: []string{"--port", "{PORT}", "--keepalive"},
+			// A Wesnoth 1.18 a --server=HOST:PORT kapcsolót használja (a --connect nem létezik).
+			JoinArgs: []string{"--multiplayer", "--server=127.0.0.1:{PORT}", "--username={NAME}"},
 		},
 		{
 			Key: "armagetron", Name: "Armagetron Advanced", Genre: "3D Tron", Folder: "Armagetron",
 			ExtractAs: "Armagetron", Download: "https://www.armagetronad.org/downloads.php",
-			Note:   "Dedikált szerver a 4534/UDP porton; a kliens automatikusan csatlakozik. Név, amerikai angol nyelv és random szín előre beállítva.",
+			Note:   "Dedikált szerver a 4534/UDP porton; a kliens előre beállított profillal indul (LAN vagy Szerver könyvjelző menüből csatlakozik). Név, amerikai angol nyelv és random szín előre beállítva.",
 			Exe:    []string{"armagetronad.exe", "Armagetronad.exe"},
 			Server: []string{"armagetronad_dedicated.exe", "armagetronad-dedicated.exe"},
 			Port:   4534, Protocol: "udp", ConfigKind: "armagetron", Dedicated: true, AutoConnect: true, NoAccount: true,
 			HostArgs: []string{"--configdir", "{SAVE}"},
-			JoinArgs: []string{"--connect", "127.0.0.1", "--userconfigdir", "{SAVE}"},
+			JoinArgs: []string{"-w"},
 		},
 		{
 			Key: "openttd", Name: "OpenTTD", Genre: "Közlekedési szimulátor", Folder: "OpenTTD",
@@ -333,6 +340,36 @@ func hexToInt(h string) int {
 	return int(v)
 }
 
+// openraColor a PathForge véletlen színéhez legközelebbi hivatalos Red Alert
+// színpresetet adja vissza. Az OpenRA csak ezeket a preseteket fogadja el
+// (a tetszőleges hex értékeket a szín-validátor elutasíthatja).
+func openraColor(hex string) string {
+	presets := []string{
+		"391D1D", "98331F", "F57606", "F50606", "DDB8FF", "ACF218", "06F739", "F2BC18",
+		"200738", "280DF6", "79F2AA", "34BA93", "F861A4", "C718F2", "79CEF2", "2F86F2",
+	}
+	hex = strings.TrimPrefix(hex, "#")
+	if len(hex) != 6 {
+		return presets[0]
+	}
+	v, err := strconv.ParseInt(hex, 16, 64)
+	if err != nil {
+		return presets[0]
+	}
+	r, g, b := int(v>>16)&0xff, int(v>>8)&0xff, int(v)&0xff
+	best, bestDist := presets[0], -1
+	for _, p := range presets {
+		pv, _ := strconv.ParseInt(p, 16, 64)
+		pr, pg, pb := int(pv>>16)&0xff, int(pv>>8)&0xff, int(pv)&0xff
+		dr, dg, db := r-pr, g-pg, b-pb
+		dist := dr*dr + dg*dg + db*db
+		if bestDist < 0 || dist < bestDist {
+			best, bestDist = p, dist
+		}
+	}
+	return best
+}
+
 // randomSeed egy véletlenszerű pályamag (OpenTTD-hez).
 func randomSeed() int {
 	n, err := rand.Int(rand.Reader, big.NewInt(2000000000))
@@ -391,7 +428,9 @@ func Prepare(d Detected, opt PrepareOptions) (*Prepared, error) {
 	vars := map[string]string{
 		"NAME": name, "PORT": strconv.Itoa(opt.Port), "IP": "127.0.0.1",
 		"SAVE": save, "CONFIG": configFileFor(save, d.Profile.ConfigKind),
-		"WORLD":         worldDirFor(save, d.Profile.ConfigKind),
+		"CONFIG_DIR":     filepath.Join(save, "hedgewars"),
+		"OPENRA_SUPPORT": filepath.Join(save, "openra"),
+		"WORLD":          worldDirFor(save, d.Profile.ConfigKind),
 		"SERVER_CONFIG": serverConfigFor(save, d.Profile),
 		"GAME_DIR":      p.Dir,
 		"COLOR":         strings.TrimPrefix(color, "#"),
@@ -429,6 +468,10 @@ func configFileFor(save, kind string) string {
 		return filepath.Join(save, "openttd.cfg")
 	case "armagetron":
 		return filepath.Join(save, "user.cfg")
+	case "hedgewars":
+		return filepath.Join(save, "hedgewars", "settings.ini")
+	case "openra":
+		return filepath.Join(save, "openra", "settings.yaml")
 	default:
 		return filepath.Join(appDataOf(save), "pathforge.cfg")
 	}
@@ -481,7 +524,7 @@ func writeConfigs(p Profile, save, name string, port int, host bool, exe, color 
 	switch p.ConfigKind {
 	case "stk":
 		players := stkPlayersXML(name, color)
-		base := filepath.Join(save, "supertuxkart")
+		base := filepath.Join(appDataOf(save), "supertuxkart")
 		dirs := stkConfigDirs(base)
 		for _, dir := range dirs {
 			if err := write(filepath.Join(dir, "players.xml"), players); err != nil {
@@ -497,12 +540,21 @@ func writeConfigs(p Profile, save, name string, port int, host bool, exe, color 
 			}
 		}
 	case "teeworlds":
-		settings := fmt.Sprintf("player_name \"%s\"\ncl_show_welcome 0\ncl_auto_demo 0\nplayer_color_body %d\nplayer_color_feet %d\n",
+		settings := fmt.Sprintf("player_name \"%s\"\ncl_show_welcome 0\nplayer_color_body %d\nplayer_color_feet %d\n",
 			strings.ReplaceAll(name, "\"", ""), hexToInt(color)%1000000, (hexToInt(color)/7)%1000000)
 		for _, f := range []string{"settings_ddnet.cfg", "settings.cfg"} {
 			if err := write(filepath.Join(appDataOf(save), "Teeworlds", f), settings); err != nil {
 				return files, err
 			}
+		}
+		// A settings07.cfg a kliens saját beállításfájlja. Ablakos módot írunk
+		// elő: a monitorral pontosan egyező (fullscreen vagy borderless)
+		// ablak Windows direct-flip módba kerülhet, amiben a Teeworlds 0.7.5
+		// SDL 2.0.8-cal nem jelenít meg képkockát és nem is küld csomagot,
+		// ezért a szerver inaktivitás miatt kirúgja a klienst.
+		video := "gfx_fullscreen 0\ngfx_borderless 0\ngfx_vsync 0\ngfx_screen_width 0\ngfx_screen_height 0\n"
+		if err := write(filepath.Join(appDataOf(save), "Teeworlds", "settings07.cfg"), settings+video); err != nil {
+			return files, err
 		}
 		if host {
 			cfg := fmt.Sprintf("sv_name \"%s PathForge\"\nsv_port %d\nsv_register 0\nsv_map dm1\nsv_max_clients 8\nsv_rcon_password %s\n",
@@ -530,7 +582,11 @@ func writeConfigs(p Profile, save, name string, port int, host bool, exe, color 
 			return files, err
 		}
 	case "armagetron":
-		if err := write(configFileFor(save, "armagetron"), armagetronUserCfg(name, color)); err != nil {
+		cfg := armagetronUserCfg(name, color, port)
+		if err := write(configFileFor(save, "armagetron"), cfg); err != nil {
+			return files, err
+		}
+		if err := write(armagetronVarUserCfg(save), cfg); err != nil {
 			return files, err
 		}
 		if host {
@@ -544,8 +600,22 @@ func writeConfigs(p Profile, save, name string, port int, host bool, exe, color 
 			return files, err
 		}
 	case "openra":
-		if err := write(filepath.Join(save, "openra-settings.yaml"),
-			fmt.Sprintf("Player:\n\tName: %s\n\tColor: %s\n", name, color)); err != nil {
+		// Az OpenRA a SupportDir alatt tárolja a profilját; a PathForge ezt a
+		// mentésmappába irányítja (Engine.SupportDir), így a név, a szín és a
+		// beállítások játékonként izoláltak. Az IntroductionPromptVersion és a
+		// SystemInformationVersionPrompt kikapcsolja az első indítási ablakokat.
+		safe := strings.NewReplacer("\r", " ", "\n", " ").Replace(name)
+		cfg := fmt.Sprintf("Player:\n\tName: %s\n\tColor: %s\nGame:\n\tIntroductionPromptVersion: 9999\n\tFetchNews: false\nDebug:\n\tSystemInformationVersionPrompt: 9999\n",
+			safe, openraColor(strings.TrimPrefix(color, "#")))
+		if err := write(configFileFor(save, "openra"), cfg); err != nil {
+			return files, err
+		}
+	case "hedgewars":
+		// A launcher a --config-dir alatt keresi a settings.ini-t; a [net] nick
+		// kulcs állítja be a játékosnevet (a régi "nickname" kulcsot nem ismeri).
+		safe := strings.NewReplacer("\r", " ", "\n", " ").Replace(name)
+		cfg := fmt.Sprintf("[frontend]\nfirstLaunch=false\n\n[misc]\nlocale=en_US\n\n[net]\nnick=%s\n", safe)
+		if err := write(configFileFor(save, "hedgewars"), cfg); err != nil {
 			return files, err
 		}
 	}
@@ -586,15 +656,23 @@ company_colour = %d
 `, name, name, port, colour)
 }
 
-func armagetronUserCfg(name, color string) string {
+func armagetronVarUserCfg(save string) string {
+	return filepath.Join(appDataOf(save), "Armagetron", "var", "user.cfg")
+}
+
+func armagetronUserCfg(name, color string, port int) string {
 	safe := strings.ReplaceAll(name, "\"", "")
 	return fmt.Sprintf(`# PathForge - előre beállított kliens konfiguráció
+FIRST_USE 0
 PLAYER_1 %s
 PLAYER_RANDOM_COLOR 1
 LANGUAGE_FIRST American English
 LANGUAGE_SECOND Hungarian
 AUTO_TEAM 1
-`, safe)
+BOOKMARK_0_NAME %s PathForge
+BOOKMARK_0_ADDRESS 127.0.0.1
+BOOKMARK_0_PORT %d
+`, safe, safe, port)
 }
 
 func armagetronServerCfg(name string, port int) string {
@@ -618,7 +696,7 @@ func stkConfigDirs(base string) []string {
 		}
 	}
 	if len(dirs) == 0 {
-		for _, v := range []string{"config-0.10", "config-0.11", "config-1.4"} {
+		for _, v := range []string{"config-0.10", "config-0.11", "config-1.4", "config-1.5"} {
 			dirs = append(dirs, filepath.Join(base, v))
 		}
 	}

@@ -272,7 +272,7 @@ func (a *App) StartHost(key string, admin, announce bool) (RunningGameView, erro
 	// A hoszt saját kliense is elindul a dedikált szerver mellé, és mindig a
 	// 127.0.0.1-re csatlakozik: így nem ütközik a Hairpin NAT / külső IP hibába.
 	var extra *gamesProcess
-	if prep.Hidden {
+	if d.Profile.Dedicated {
 		if cp, err := games.Prepare(d, games.PrepareOptions{
 			Username: name, SavesRoot: a.Paths.SavesRoot, Port: port, Host: false,
 		}); err == nil {
