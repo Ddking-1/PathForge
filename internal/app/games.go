@@ -38,7 +38,10 @@ type GameView struct {
 	Joined      bool         `json:"joined"`
 	HostArgs    []string     `json:"host_args"`
 	JoinArgs    []string     `json:"join_args"`
-	Download_   *DownloadJob `json:"download_job,omitempty"`
+	// ServerName a játékon belüli szervernév (PathForge - <Név>), amit a
+	// hosztoló játék listájában/lobbyjában a csatlakozó játékosok látnak.
+	ServerName string       `json:"server_name"`
+	Download_  *DownloadJob `json:"download_job,omitempty"`
 	// Route a jelenleg használt hálózati út (direkt LAN / adaptív port / PathFind tunnel).
 	Route     string `json:"route,omitempty"`
 	RouteNote string `json:"route_note,omitempty"`
@@ -125,6 +128,7 @@ func (g *RunningGame) isStopped() bool {
 func (a *App) GameViews() []GameView {
 	det := games.Detect(a.Paths.GamesDir)
 	a.mu.RLock()
+	localName := games.ServerName(a.Cfg.Username, 0)
 	hosted := map[string]bool{}
 	joined := map[string]bool{}
 	routes := map[string]string{}
@@ -159,6 +163,7 @@ func (a *App) GameViews() []GameView {
 			Joined:    joined[d.Profile.Key],
 			HostArgs:  append([]string(nil), d.Profile.HostArgs...),
 			JoinArgs:  append([]string(nil), d.Profile.JoinArgs...),
+			ServerName: localName,
 			Download_: jobs[d.Profile.Key],
 			Route:     routes[d.Profile.Key], RouteNote: routeNotes[d.Profile.Key],
 			ServerLog:  hosted[d.Profile.Key],

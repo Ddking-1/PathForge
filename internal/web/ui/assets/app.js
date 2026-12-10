@@ -304,6 +304,7 @@
             <span class="${g.detected ? "tag-ready" : "tag-missing"}">${g.detected ? "✔ kész" : "letöltendő"}</span>
           </header>
           <p class="note">${esc(g.note)}</p>
+          ${g.server_name ? `<p class="srvname">Játékon belüli szervernév: <strong>${esc(g.server_name)}</strong></p>` : ""}
           <div class="pill-row">${pills.join("")}</div>
           ${route}
           ${progress}

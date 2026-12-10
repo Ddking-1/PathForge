@@ -51,7 +51,7 @@ func Catalog() []Profile {
 			Exe:  []string{"supertuxkart.exe", "SuperTuxKart.exe", "bin/supertuxkart.exe"},
 			Port: 2759, Protocol: "udp", ConfigKind: "stk", Dedicated: true, AutoConnect: true, NoAccount: true, AutoInstall: true,
 			FlexiblePort: true,
-			HostArgs:     []string{"--server-config={SERVER_CONFIG}", "--lan-server={NAME}", "--port={PORT}", "--no-graphics"},
+			HostArgs:     []string{"--server-config={SERVER_CONFIG}", "--lan-server=PathForge - {NAME}", "--port={PORT}", "--no-graphics"},
 			JoinArgs:     []string{"--connect-now=127.0.0.1:{PORT}"},
 		},
 		{
@@ -92,7 +92,7 @@ func Catalog() []Profile {
 			// A kliens launcher szóköznél elvágja az értéket, ezért ott a
 			// beágyazott idézőjel kell; az OpenRA.Server viszont szó szerint
 			// veszi az argumentumot, ezért ott idézőjel nélkül kell átadni.
-			HostArgs: []string{"Game.Mod=ra", "Engine.SupportDir={OPENRA_SUPPORT}", "Server.ListenPort={PORT}", "Server.Name={NAME} PathForge", "Server.AdvertiseOnline=False", "Server.Discovery=False"},
+			HostArgs: []string{"Game.Mod=ra", "Engine.SupportDir={OPENRA_SUPPORT}", "Server.ListenPort={PORT}", "Server.Name=PathForge - {NAME}", "Server.AdvertiseOnline=False", "Server.Discovery=False"},
 			JoinArgs: []string{"Game.Mod=ra", "Engine.SupportDir=\"{OPENRA_SUPPORT}\"", "Launch.Connect=127.0.0.1:{PORT}"},
 		},
 		{
@@ -115,7 +115,7 @@ func Catalog() []Profile {
 			Server: []string{"wesnothd.exe"},
 			Port:   15000, Protocol: "tcp", ConfigKind: "wesnoth", Dedicated: true, AutoConnect: true, NoAccount: true, AutoInstall: true,
 			FlexiblePort: true,
-			HostArgs: []string{"--port", "{PORT}", "--keepalive"},
+			HostArgs: []string{"-c", "{SERVER_CONFIG}", "--port", "{PORT}", "--keepalive"},
 			// A Wesnoth 1.18 a --server=HOST:PORT kapcsolót használja (a --connect nem létezik).
 			JoinArgs: []string{"--multiplayer", "--server=127.0.0.1:{PORT}", "--username={NAME}"},
 		},
@@ -301,6 +301,28 @@ func sanitizeFolder(s string) string {
 	s = strings.Trim(s, ". ")
 	if s == "" {
 		s = "Game"
+	}
+	return s
+}
+
+// ServerNamePrefix a játékokban megjelenő szervernév állandó előtagja.
+const ServerNamePrefix = "PathForge - "
+
+// ServerName a játékon belüli szervernév egységes formátuma:
+// "PathForge - <Név>". Üres név esetén "PathForge - Jatekos".
+// Ha a játék karakterkorlátja rövidebb (maxLen > 0), az előtagot megtartva
+// csonkolunk, hogy a név mindenképp tartalmazza a PathForge megjelölést.
+func ServerName(name string, maxLen int) string {
+	name = strings.TrimSpace(strings.NewReplacer("\r", " ", "\n", " ", "\"", "").Replace(name))
+	if name == "" {
+		name = "Jatekos"
+	}
+	s := ServerNamePrefix + name
+	if maxLen > 0 {
+		r := []rune(s)
+		if len(r) > maxLen {
+			s = strings.TrimRight(string(r[:maxLen]), " ")
+		}
 	}
 	return s
 }
@@ -494,6 +516,8 @@ func serverConfigFor(save string, p Profile) string {
 		return filepath.Join(save, "openttd.cfg")
 	case "armagetron":
 		return filepath.Join(save, "settings_custom.cfg")
+	case "wesnoth":
+		return filepath.Join(save, "wesnothd.cfg")
 	default:
 		return filepath.Join(appDataOf(save), "server.cfg")
 	}
@@ -557,14 +581,15 @@ func writeConfigs(p Profile, save, name string, port int, host bool, exe, color 
 			return files, err
 		}
 		if host {
-			cfg := fmt.Sprintf("sv_name \"%s PathForge\"\nsv_port %d\nsv_register 0\nsv_map dm1\nsv_max_clients 8\nsv_rcon_password %s\n",
-				name, port, randomPass())
+			cfg := fmt.Sprintf("sv_name \"%s\"\nsv_port %d\nsv_register 0\nsv_map dm1\nsv_max_clients 8\nsv_rcon_password %s\n",
+				ServerName(name, 64), port, randomPass())
 			if err := write(serverConfigFor(save, p), cfg); err != nil {
 				return files, err
 			}
 		}
 	case "luanti":
-		cfg := fmt.Sprintf("name = %s\nport = %d\nbind_address = 0.0.0.0\nserver_name = %s PathForge\nmotd = PathForge LAN szerver\nmax_users = 12\ncreative_mode = true\nenable_damage = false\n", name, port, name)
+		cfg := fmt.Sprintf("name = %s\nport = %d\nbind_address = 0.0.0.0\nserver_name = %s\nserver_announce = false\nmotd = %s\nmax_users = 12\ncreative_mode = true\nenable_damage = false\n",
+			name, port, ServerName(name, 64), ServerName(name, 0))
 		if err := write(configFileFor(save, "luanti"), cfg); err != nil {
 			return files, err
 		}
@@ -595,7 +620,13 @@ func writeConfigs(p Profile, save, name string, port int, host bool, exe, color 
 			}
 		}
 	case "warzone":
-		cfg := fmt.Sprintf("playerName=%s\ncolour=%s\n", name, strings.TrimPrefix(color, "#"))
+		// A Warzone a [General] szekcióból olvassa a kulcsokat. A gameName a
+		// hosztolt többjátékos-szoba neve (a LAN/lobby listában ez látszik),
+		// a lobbyserver helyi, nem elérhető címre állítva pedig elkerüli az
+		// internetes lobby HOST_NOT_ACCESSIBLE hibáját, miközben a helyi/LAN
+		// hosztolás zavartalanul működik tovább.
+		cfg := fmt.Sprintf("[General]\nplayerName=%s\ncolour=%s\ngameName=%s\nlobbyserver=http://127.0.0.1:9/lobby\n",
+			name, strings.TrimPrefix(color, "#"), ServerName(name, 128))
 		if err := write(filepath.Join(save, "config", "config"), cfg); err != nil {
 			return files, err
 		}
@@ -613,9 +644,21 @@ func writeConfigs(p Profile, save, name string, port int, host bool, exe, color 
 	case "hedgewars":
 		// A launcher a --config-dir alatt keresi a settings.ini-t; a [net] nick
 		// kulcs állítja be a játékosnevet (a régi "nickname" kulcsot nem ismeri).
+		// A frontend/lastroomname előtölti a "Szoba létrehozása" párbeszédet,
+		// így a hosztolt szoba neve PathForge - <Név> lesz (max. 40 karakter).
 		safe := strings.NewReplacer("\r", " ", "\n", " ").Replace(name)
-		cfg := fmt.Sprintf("[frontend]\nfirstLaunch=false\n\n[misc]\nlocale=en_US\n\n[net]\nnick=%s\n", safe)
+		room := strings.NewReplacer("\r", " ", "\n", " ").Replace(ServerName(name, 40))
+		cfg := fmt.Sprintf("[frontend]\nfirstLaunch=false\nlastroomname=%s\n\n[misc]\nlocale=en_US\n\n[net]\nnick=%s\n", room, safe)
 		if err := write(configFileFor(save, "hedgewars"), cfg); err != nil {
+			return files, err
+		}
+	case "wesnoth":
+		// A wesnothd -c <fájl> konfigurációjában a motd jelenik meg a
+		// csatlakozó klienseknél; ezzel a szerver PathForge - <Név> néven
+		// azonosítja magát a többjátékos lobbyban.
+		motd := strings.NewReplacer("\"", "'", "\r", " ", "\n", " ").Replace(ServerName(name, 0))
+		cfg := fmt.Sprintf("motd=\"%s\"\n", motd)
+		if err := write(serverConfigFor(save, p), cfg); err != nil {
 			return files, err
 		}
 	}
@@ -643,7 +686,7 @@ fullscreen = false
 resolution = 1280,720
 [network]
 client_name = %s
-server_name = %s PathForge
+server_name = %s
 server_port = %d
 server_advertise = false
 lan_internet = 1
@@ -653,7 +696,7 @@ reload_cfg = false
 [game]
 difficulty = 1
 company_colour = %d
-`, name, name, port, colour)
+`, name, ServerName(name, 0), port, colour)
 }
 
 func armagetronVarUserCfg(save string) string {
@@ -661,7 +704,7 @@ func armagetronVarUserCfg(save string) string {
 }
 
 func armagetronUserCfg(name, color string, port int) string {
-	safe := strings.ReplaceAll(name, "\"", "")
+	safe := strings.NewReplacer("\"", "", "\r", " ", "\n", " ").Replace(name)
 	return fmt.Sprintf(`# PathForge - előre beállított kliens konfiguráció
 FIRST_USE 0
 PLAYER_1 %s
@@ -669,16 +712,16 @@ PLAYER_RANDOM_COLOR 1
 LANGUAGE_FIRST American English
 LANGUAGE_SECOND Hungarian
 AUTO_TEAM 1
-BOOKMARK_0_NAME %s PathForge
+BOOKMARK_0_NAME "%s"
 BOOKMARK_0_ADDRESS 127.0.0.1
 BOOKMARK_0_PORT %d
-`, safe, safe, port)
+`, safe, ServerName(name, 0), port)
 }
 
 func armagetronServerCfg(name string, port int) string {
-	safe := strings.ReplaceAll(name, "\"", "")
+	safe := strings.NewReplacer("\"", "", "\r", " ", "\n", " ").Replace(ServerName(name, 63))
 	return fmt.Sprintf(`# PathForge - dedikált szerver
-SERVER_NAME %s PathForge
+SERVER_NAME "%s"
 SERVER_PORT %d
 MAX_CLIENTS 12
 MIN_PLAYERS 0
@@ -756,9 +799,10 @@ func stkUserConfig(name string) string {
 }
 
 func stkServerXML(name string, port int, color string) string {
+	srv := html.EscapeString(ServerName(name, 0))
 	return fmt.Sprintf(`<?xml version="1.0"?>
 <server-config version="6">
-  <server-name value="%s PathForge"/>
+  <server-name value="%s"/>
   <server-port value="%d"/>
   <server-mode value="3"/>
   <server-difficulty value="0"/>
@@ -768,12 +812,12 @@ func stkServerXML(name string, port int, color string) string {
   <enable-console value="true"/>
   <server-max-players value="8"/>
   <private-server-password value=""/>
-  <motd value="PathForge LAN – %s"/>
+  <motd value="%s"/>
   <ai-handling value="false"/>
   <ai-anywhere value="false"/>
 </server-config>
 <!-- szín: %s -->
-`, html.EscapeString(name), port, html.EscapeString(color), color)
+`, srv, port, srv, html.EscapeString(color))
 }
 
 // RedirectedEnv a játék konfigurációját és mentéseit a semleges mentésmappába irányítja.

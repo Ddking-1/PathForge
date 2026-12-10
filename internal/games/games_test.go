@@ -56,6 +56,28 @@ func TestSTKPlayersXML(t *testing.T) {
 	}
 }
 
+func TestServerNameFormat(t *testing.T) {
+	cases := []struct {
+		in     string
+		maxLen int
+		want   string
+	}{
+		{"TesztJatekos", 0, "PathForge - TesztJatekos"},
+		{"", 0, "PathForge - Jatekos"},
+		{"  Peti  ", 0, "PathForge - Peti"},
+		{"Elek \"Idezojel\"", 0, "PathForge - Elek Idezojel"},
+		{"NagyonHosszuJatekosNev", 20, "PathForge - NagyonHo"},
+	}
+	for _, c := range cases {
+		if got := ServerName(c.in, c.maxLen); got != c.want {
+			t.Errorf("ServerName(%q, %d) = %q, várt %q", c.in, c.maxLen, got, c.want)
+		}
+	}
+	if !strings.HasPrefix(ServerName("NagyonHosszuJatekosNev", 12), "PathForge") {
+		t.Error("rövid karakterkorlátnál is meg kell tartani a PathForge előtagot")
+	}
+}
+
 func TestSaveDirSanitizes(t *testing.T) {
 	got := filepath.Base(SaveDir(`C:\Users\x\Saved Games\PathForge_Saves`, `Super:Turbo*Kart?`))
 	if strings.ContainsAny(got, `:*?"<>|`) {

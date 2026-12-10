@@ -235,6 +235,8 @@ input:focus, select:focus { border-color: rgba(53, 224, 176, .55); box-shadow: 0
 .game header { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .game .genre { color: var(--muted); font-size: .78rem; }
 .game .note { color: var(--muted); font-size: .82rem; min-height: 3.4em; }
+.game .srvname { font-size: .82rem; margin: 2px 0 6px; padding: 4px 8px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--text); }
+.game .srvname strong { color: var(--accent); font-weight: 700; }
 .game .pill-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .game .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
 .game .status { font-size: .78rem; color: var(--muted); }
