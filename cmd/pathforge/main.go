@@ -17,6 +17,7 @@ import (
 	"pathforge/internal/config"
 	"pathforge/internal/elevate"
 	"pathforge/internal/firewall"
+	"pathforge/internal/games"
 	"pathforge/internal/web"
 )
 
@@ -31,8 +32,25 @@ func main() {
 		version   = flag.Bool("version", false, "verzió kiírása")
 		fixFW     = flag.Bool("fix-firewall", false, "tűzfal szabály hozzáadása (egyszeri, UAC-t kérhet)")
 		listen    = flag.String("listen", "auto", "hálózati fogadás: auto|on|off")
+		// -run-game: belső mód, amivel a PathForge egy játékot saját, látható
+		// terminálablakban indít (játékonként külön konzol + élő log).
+		runGame  = flag.Bool("run-game", false, "belső: játék indítása saját konzolban")
+		gLog     = flag.String("log", "", "belső: logfájl")
+		gDir     = flag.String("dir", "", "belső: munkakönyvtár")
+		gTitle   = flag.String("title", "", "belső: ablakcím")
+		gExe     = flag.String("exe", "", "belső: futtatandó játék")
+		gRoute   = flag.String("route", "", "belső: hálózati útvonal")
+		gNoStdin = flag.Bool("no-stdin", false, "belső: ne csatoljon stdin-t")
 	)
 	flag.Parse()
+
+	if *runGame {
+		if *gExe == "" {
+			fmt.Fprintln(os.Stderr, "PathForge: hiányzó -exe")
+			os.Exit(2)
+		}
+		os.Exit(games.RunConsole(*gExe, *gDir, *gLog, *gTitle, *gRoute, *gNoStdin, flag.Args()))
+	}
 
 	if *version {
 		fmt.Printf("PathForge %s (%s/%s)\n", config.Version, runtime.GOOS, runtime.GOARCH)

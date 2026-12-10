@@ -26,6 +26,17 @@ type RunningGameView struct {
 	SaveDir   string   `json:"save_dir"`
 	Exe       string   `json:"exe"`
 	Args      []string `json:"args"`
+	// Route: a jelenleg használt hálózati út (Direkt LAN / Adaptív port / PathFind tunnel).
+	Route     string `json:"route,omitempty"`
+	RouteNote string `json:"route_note,omitempty"`
+	Connect   string `json:"connect,omitempty"`
+	ServerPID int    `json:"server_pid,omitempty"`
+	ServerLog bool   `json:"server_log"`
+	LogPath   string `json:"log_path,omitempty"`
+	Dedicated bool   `json:"dedicated"`
+	// FirewallOK: a bejövő forgalom engedélyezett-e (ha nem, a LAN-játékosok
+	// első indításkor egyszeri Windows tűzfal-engedélyt láthatnak).
+	FirewallOK bool `json:"firewall_ok"`
 }
 
 // PeerView az admin és a főoldal számára megjelenített telemetria.

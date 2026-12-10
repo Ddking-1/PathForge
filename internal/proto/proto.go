@@ -218,6 +218,10 @@ type GameInfo struct {
 	JoinAddr   string `json:"join_addr,omitempty"`
 	StartedAt  int64  `json:"started_at"`
 	StopReason string `json:"stop_reason,omitempty"`
+	// Route: a használt hálózati út (Direkt LAN / Adaptív port / PathFind tunnel).
+	Route string `json:"route,omitempty"`
+	// Connect: a cím, amire a kliensnek csatlakoznia kell (127.0.0.1:port).
+	Connect string `json:"connect,omitempty"`
 }
 
 type FileNotice struct {

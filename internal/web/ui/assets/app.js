@@ -266,8 +266,7 @@
       } else if (remote) {
         actions += `<button class="btn primary small" data-join="${esc(remote.host_id)}">Csatlakozás – ${esc(remote.host_name)}</button>`;
       } else if (g.detected) {
-        const canHost = !!d.game_admin;
-        actions += `<button class="btn primary small" data-host="${esc(g.key)}"${canHost ? "" : " disabled title=\"A szobában való hosztoláshoz Game Admin jog kell\""}>Hosztolás</button>`;
+        actions += `<button class="btn primary small" data-host="${esc(g.key)}" title="Hosztolás a szobában – admin/Game Admin jog nélkül">Hosztolás</button>`;
         actions += `<button class="btn small" data-host="${esc(g.key)}" data-self="1" title="Csak helyben indul, a szoba nem látja">Saját játék</button>`;
       } else if (g.auto_install) {
         actions += `<button class="btn primary small" data-download="${esc(g.key)}" ${job && (job.state === "downloading" || job.state === "extracting") ? "disabled" : ""}>Automata letöltés</button>`;
@@ -284,6 +283,20 @@
           (job.state === "extracting" ? "kicsomagolás…" : bytes(job.done) + " / " + (job.total ? bytes(job.total) : "?"));
         progress = `<div class="progress"><i style="width:${pct}%"></i></div><div class="status">${esc(status)}</div>`;
       }
+      // Útvonal / PathFind tunnel kijelzés + tűzfal-figyelmeztetés + élő szerver-log.
+      let route = "", logPanel = "";
+      if (g.route) {
+        const cls = /tunnel|adapt/i.test(g.route) ? "tag-tunnel" : "tag-lan";
+        route = `<div class="route-line"><span class="route-tag ${cls}">${esc(g.route)}</span>` +
+          (g.route_note ? `<span class="route-note">${esc(g.route_note)}</span>` : "") + `</div>`;
+      }
+      if (g.hosting && g.firewall_ok === false) {
+        route += `<div class="fw-warn">⚠️ A Windows tűzfal engedélyt kérhet a LAN/publikus játékosoknak. Engedélyezd egyszer a hálózati hozzáférést, vagy a helyi játékosoknak a 127.0.0.1 címet kell használniuk.</div>`;
+      }
+      if (g.hosting && g.server_log) {
+        logPanel = `<div class="game-log-wrap"><div class="game-log-head">Élő szerver-terminál <span class="muted tiny">(frissül)</span></div>` +
+          `<pre class="game-log" data-logkey="${esc(g.key)}">betöltés…</pre></div>`;
+      }
       return `
         <article class="game ${g.detected ? "" : "missing"}">
           <header>
@@ -292,11 +305,31 @@
           </header>
           <p class="note">${esc(g.note)}</p>
           <div class="pill-row">${pills.join("")}</div>
+          ${route}
           ${progress}
           <div class="actions">${actions}</div>
+          ${logPanel}
         </article>`;
     }).join("");
+    refreshGameLogs();
   }
+
+  // Élő szerver-terminál: a hosztolt játékok logját tölti be és frissíti.
+  async function refreshGameLogs() {
+    const nodes = document.querySelectorAll(".game-log[data-logkey]");
+    for (const node of nodes) {
+      const key = node.dataset.logkey;
+      try {
+        const res = await fetch("/api/games/log?key=" + encodeURIComponent(key), { headers: { "Accept": "text/plain" } });
+        if (!res.ok) { node.textContent = "Nincs még kimenet (a szerver indul)…"; continue; }
+        const text = await res.text();
+        const nearBottom = node.scrollHeight - node.scrollTop - node.clientHeight < 40;
+        node.textContent = text && text.trim() ? text : "Nincs még kimenet…";
+        if (nearBottom) node.scrollTop = node.scrollHeight;
+      } catch (_) { /* csendben */ }
+    }
+  }
+  setInterval(() => { if (document.querySelector(".game-log[data-logkey]")) refreshGameLogs(); }, 2500);
 
   function renderChat(d) {
     const log = $("#chat-list");

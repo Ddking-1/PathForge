@@ -61,6 +61,13 @@ func (t *Tunnel) closed() bool {
 
 // StartClientTunnel helyi portot nyit, és a forgalmat a peer játékportjára továbbítja.
 func (a *App) StartClientTunnel(sess *Session, remotePort int, protocol string) (*Tunnel, error) {
+	return a.StartClientTunnelPref(sess, remotePort, protocol, 0)
+}
+
+// StartClientTunnelPref a preferált helyi porton próbál figyelni (a játék saját
+// portja), hogy a játék változtatás nélkül, "helyi szerverként" csatlakozhasson.
+// Ha az foglalt, szabad portra esik vissza.
+func (a *App) StartClientTunnelPref(sess *Session, remotePort int, protocol string, prefer int) (*Tunnel, error) {
 	if sess == nil {
 		return nil, errors.New("nincs muxolt kapcsolat a hoszttal")
 	}
@@ -76,7 +83,14 @@ func (a *App) StartClientTunnel(sess *Session, remotePort int, protocol string) 
 		remotePort: remotePort, proto: proto, done: make(chan struct{}),
 	}
 	if proto == "udp" || proto == "both" {
-		uc, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0})
+		var uc *net.UDPConn
+		var err error
+		if prefer > 0 {
+			uc, err = net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: prefer})
+		}
+		if uc == nil || err != nil {
+			uc, err = net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0})
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -84,7 +98,14 @@ func (a *App) StartClientTunnel(sess *Session, remotePort int, protocol string) 
 		t.LocalPort = uc.LocalAddr().(*net.UDPAddr).Port
 		go t.udpClientLoop()
 	} else {
-		ln, err := net.Listen("tcp4", "127.0.0.1:0")
+		var ln net.Listener
+		var err error
+		if prefer > 0 {
+			ln, err = net.Listen("tcp4", net.JoinHostPort("127.0.0.1", itoa(prefer)))
+		}
+		if ln == nil || err != nil {
+			ln, err = net.Listen("tcp4", "127.0.0.1:0")
+		}
 		if err != nil {
 			return nil, err
 		}

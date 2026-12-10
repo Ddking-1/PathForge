@@ -1,4 +1,3 @@
-// Package games a támogatott LAN játékok profiljait, letöltését, mentés-átirányítását és indítását kezeli.
 package games
 
 import (
@@ -6,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"html"
+	"math/big"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -35,6 +35,9 @@ type Profile struct {
 	AutoConnect bool     `json:"auto_connect"`
 	NoAccount   bool     `json:"no_account"`
 	AutoInstall bool     `json:"auto_install"`
+	// FlexiblePort igaz, ha a szerver tetszőleges porton hajlandó figyelni
+	// (a PathFind adaptív portválasztásához).
+	FlexiblePort bool `json:"flexible_port"`
 }
 
 // Catalog a teljes, beépített játéklistát adja vissza.
@@ -44,53 +47,47 @@ func Catalog() []Profile {
 			Key: "supertuxkart", Name: "SuperTuxKart", Genre: "Gokart / verseny", Folder: "SuperTuxKart",
 			ExtractAs: "SuperTuxKart", Download: "https://github.com/supertuxkart/stk-code/releases",
 			Repo: "supertuxkart/stk-code", AssetMatch: "(?i)(windows|win64|win).*\\.zip$",
-			Note: "LAN szerver a 2759/UDP porton. A players.xml előre készül, így nem kér profilkészítést.",
+			Note: "LAN szerver a 2759/UDP porton. A players.xml előre készül (név, szín), így nem kér profilkészítést.",
 			Exe:  []string{"supertuxkart.exe", "SuperTuxKart.exe", "bin/supertuxkart.exe"},
-			Port: 2759, Protocol: "udp", ConfigKind: "stk", AutoConnect: true, NoAccount: true, AutoInstall: true,
-			HostArgs: []string{"--server-config={SERVER_CONFIG}", "--lan-server={NAME}"},
-			JoinArgs: []string{"--connect-now=127.0.0.1:{PORT}"},
+			Port: 2759, Protocol: "udp", ConfigKind: "stk", Dedicated: true, AutoConnect: true, NoAccount: true, AutoInstall: true,
+			FlexiblePort: true,
+			HostArgs:     []string{"--server-config={SERVER_CONFIG}", "--lan-server={NAME}", "--port={PORT}", "--no-graphics"},
+			JoinArgs:     []string{"--connect-now=127.0.0.1:{PORT}"},
 		},
 		{
 			Key: "teeworlds", Name: "Teeworlds", Genre: "2D lövölde", Folder: "Teeworlds",
 			ExtractAs: "Teeworlds", Download: "https://github.com/teeworlds/teeworlds/releases",
 			Repo: "teeworlds/teeworlds", AssetMatch: "(?i)win.*\\.zip$",
 			Note:   "Dedikált szerver a 8303/UDP porton, automatikus csatlakozással.",
-			Exe:    []string{"teeworlds.exe", "teeworlds_srv.exe"},
+			Exe:    []string{"teeworlds.exe"},
 			Server: []string{"teeworlds_srv.exe"},
 			Port:   8303, Protocol: "udp", ConfigKind: "teeworlds", Dedicated: true, AutoConnect: true, NoAccount: true, AutoInstall: true,
-			HostArgs: []string{"-f", "{SERVER_CONFIG}"},
-			JoinArgs: []string{"connect 127.0.0.1:{PORT}"},
-		},
-		{
-			Key: "xonotic", Name: "Xonotic", Genre: "Aréna FPS", Folder: "Xonotic",
-			ExtractAs: "Xonotic", Download: "https://xonotic.org/download/",
-			DirectURL: "https://dl.xonotic.org/xonotic-0.8.6.zip",
-			Note:      "Dedikált Xonotic szerver a 26000/UDP porton; a kliens a 127.0.0.1 címre csatlakozik.",
-			Exe:       []string{"xonotic.exe", "xonotic-sdl.exe", "xonotic-wgl.exe"},
-			Server:    []string{"xonotic-dedicated.exe", "xonotic.exe"},
-			Port:      26000, Protocol: "udp", ConfigKind: "xonotic", Dedicated: true, AutoConnect: true, NoAccount: true, AutoInstall: true,
-			HostArgs: []string{"-userdir", "{SAVE}", "-sessionid", "pathforge", "+serverconfig", "server.cfg", "+port", "{PORT}", "+net_address", "0.0.0.0", "+maxplayers", "12", "+sv_public", "0"},
-			JoinArgs: []string{"-userdir", "{SAVE}", "-sessionid", "pathforge", "+name", "{NAME}", "+connect", "127.0.0.1:{PORT}"},
+			FlexiblePort: true,
+			HostArgs:     []string{"-f", "server.cfg"},
+			JoinArgs:     []string{"connect 127.0.0.1:{PORT}"},
 		},
 		{
 			Key: "hedgewars", Name: "Hedgewars", Genre: "Worms-szerű stratégia", Folder: "Hedgewars",
 			ExtractAs: "Hedgewars", Download: "https://www.hedgewars.org/download.html",
-			Note: "A 46631/TCP porton hosztol; a kliens a 127.0.0.1 címre csatlakozik.",
-			Exe:  []string{"hedgewars.exe", "Hedgewars.exe"},
-			Port: 46631, Protocol: "tcp", ConfigKind: "generic", AutoConnect: true, NoAccount: true,
-			HostArgs: []string{"--port", "{PORT}"},
-			JoinArgs: []string{"--connect", "127.0.0.1:{PORT}"},
+			Note:   "Dedikált szerver (hedgewars-server) a 46631/TCP porton; a kliens a 127.0.0.1 címre csatlakozik.",
+			Exe:    []string{"hedgewars.exe", "Hedgewars.exe"},
+			Server: []string{"hedgewars-server.exe", "Hedgewars-server.exe"},
+			Port:   46631, Protocol: "tcp", ConfigKind: "generic", Dedicated: true, AutoConnect: true, NoAccount: true,
+			FlexiblePort: true,
+			HostArgs:     []string{"-p", "{PORT}", "--dedicated=True"},
+			JoinArgs:     []string{"--connect", "127.0.0.1:{PORT}"},
 		},
 		{
 			Key: "openra", Name: "OpenRA", Genre: "Klasszikus RTS", Folder: "OpenRA",
 			ExtractAs: "OpenRA", Download: "https://github.com/OpenRA/OpenRA/releases",
 			Repo: "OpenRA/OpenRA", AssetMatch: "(?i)openra.*(win|windows|x64).*\\.zip$",
 			Note:   "OpenRA.Server a 1234/TCP porton; a kliens Launch.Connect kapcsolóval csatlakozik.",
-			Exe:    []string{"OpenRA.exe", "bin/OpenRA.exe"},
-			Server: []string{"OpenRA.Server.exe", "bin/OpenRA.Server.exe"},
+			Exe:    []string{"OpenRA.exe"},
+			Server: []string{"OpenRA.Server.exe"},
 			Port:   1234, Protocol: "tcp", ConfigKind: "openra", Dedicated: true, AutoConnect: true, NoAccount: true, AutoInstall: true,
-			HostArgs: []string{"Game.Mod=ra", "Server.ListenPort={PORT}", "Server.Name={NAME} PathForge", "Server.AdvertiseOnline=False", "Server.Discovery=False"},
-			JoinArgs: []string{"Game.Mod=ra", "Launch.Connect=127.0.0.1:{PORT}"},
+			FlexiblePort: true,
+			HostArgs:     []string{"Game.Mod=ra", "Server.ListenPort={PORT}", "Server.Name={NAME} PathForge", "Server.AdvertiseOnline=False", "Server.Discovery=False"},
+			JoinArgs:     []string{"Game.Mod=ra", "Launch.Connect=127.0.0.1:{PORT}"},
 		},
 		{
 			Key: "luanti", Name: "Luanti (Minetest)", Genre: "Sandbox építős", Folder: "Luanti",
@@ -98,59 +95,55 @@ func Catalog() []Profile {
 			Repo: "luanti-org/luanti", AssetMatch: "(?i)win64.*\\.zip$",
 			Note: "Saját világ a mentésmappában, 30000/UDP port, automatikus kliens-csatlakozás.",
 			Exe:  []string{"luanti.exe", "minetest.exe", "bin/luanti.exe", "bin/minetest.exe"},
-			Port: 30000, Protocol: "udp", ConfigKind: "luanti", AutoConnect: true, NoAccount: true, AutoInstall: true,
-			HostArgs: []string{"--server", "--config", "{CONFIG}", "--world", "{WORLD}", "--gameid", "minetest_game", "--port", "{PORT}"},
-			JoinArgs: []string{"--config", "{CONFIG}", "--address", "127.0.0.1", "--port", "{PORT}", "--name", "{NAME}", "--go"},
-		},
-		{
-			Key: "zerok", Name: "Zero-K", Genre: "Sci-fi RTS", Folder: "Zero-K",
-			ExtractAs: "Zero-K", Download: "https://zero-k.info/",
-			Note: "A Zero-K saját lobbyval működik (fiók szükséges a hivatalos lobbyhoz). A launcher a játékot indítja, LAN csatlakozás a 8452-es porton.",
-			Exe:  []string{"Zero-K.exe", "zero-k.exe"},
-			Port: 8452, Protocol: "both", ConfigKind: "generic", AutoConnect: false, NoAccount: false,
-			HostArgs: []string{}, JoinArgs: []string{},
+			Port: 30000, Protocol: "udp", ConfigKind: "luanti", Dedicated: true, AutoConnect: true, NoAccount: true, AutoInstall: true,
+			FlexiblePort: true,
+			HostArgs:     []string{"--server", "--config", "{CONFIG}", "--world", "{WORLD}", "--gameid", "minetest_game", "--port", "{PORT}"},
+			JoinArgs:     []string{"--config", "{CONFIG}", "--address", "127.0.0.1", "--port", "{PORT}", "--name", "{NAME}", "--go"},
 		},
 		{
 			Key: "wesnoth", Name: "Battle for Wesnoth", Genre: "Körökre osztott stratégia", Folder: "BattleForWesnoth",
 			ExtractAs: "BattleForWesnoth", Download: "https://github.com/wesnoth/wesnoth/releases",
 			Repo: "wesnoth/wesnoth", AssetMatch: "(?i)(win|windows).*\\.(zip|exe)$",
-			Note:   "Többjátékos szerver a 15000/TCP porton; a felhasználónév automatikus.",
+			Note:   "Többjátékos szerver a 15000/TCP porton; a felhasználónév és a szín automatikus.",
 			Exe:    []string{"wesnoth.exe", "Battle for Wesnoth.exe"},
 			Server: []string{"wesnothd.exe"},
-			Port:   15000, Protocol: "tcp", ConfigKind: "wesnoth", AutoConnect: true, NoAccount: true, AutoInstall: true,
-			HostArgs: []string{"--multiplayer", "--server", "--port", "{PORT}", "--username", "{NAME}"},
-			JoinArgs: []string{"--multiplayer", "--connect", "127.0.0.1:{PORT}", "--username", "{NAME}"},
-			SaveArgs: []string{"--userdata-dir", "{SAVE}", "--config-dir", "{SAVE}\\config"},
+			Port:   15000, Protocol: "tcp", ConfigKind: "wesnoth", Dedicated: true, AutoConnect: true, NoAccount: true, AutoInstall: true,
+			FlexiblePort: true,
+			HostArgs:     []string{"--port", "{PORT}", "--keepalive"},
+			JoinArgs:     []string{"--multiplayer", "--connect", "127.0.0.1:{PORT}", "--username", "{NAME}"},
 		},
 		{
 			Key: "armagetron", Name: "Armagetron Advanced", Genre: "3D Tron", Folder: "Armagetron",
 			ExtractAs: "Armagetron", Download: "https://www.armagetronad.org/downloads.php",
-			Note:   "A 4534/UDP porton érhető el; a kliens a --connect kapcsolóval indul.",
+			Note:   "Dedikált szerver a 4534/UDP porton; a kliens automatikusan csatlakozik. Név, amerikai angol nyelv és random szín előre beállítva.",
 			Exe:    []string{"armagetronad.exe", "Armagetronad.exe"},
-			Server: []string{"armagetronad-dedicated.exe"},
-			Port:   4534, Protocol: "udp", ConfigKind: "armagetron", AutoConnect: true, NoAccount: true,
-			HostArgs: []string{}, JoinArgs: []string{"--connect", "127.0.0.1"},
-			SaveArgs: []string{"--configdir", "{SAVE}"},
+			Server: []string{"armagetronad_dedicated.exe", "armagetronad-dedicated.exe"},
+			Port:   4534, Protocol: "udp", ConfigKind: "armagetron", Dedicated: true, AutoConnect: true, NoAccount: true,
+			HostArgs: []string{"--configdir", "{SAVE}"},
+			JoinArgs: []string{"--connect", "127.0.0.1", "--userconfigdir", "{SAVE}"},
 		},
 		{
 			Key: "openttd", Name: "OpenTTD", Genre: "Közlekedési szimulátor", Folder: "OpenTTD",
 			ExtractAs: "OpenTTD", Download: "https://github.com/OpenTTD/OpenTTD/releases",
 			Repo: "OpenTTD/OpenTTD", AssetMatch: "(?i)windows.*\\.zip$",
-			Note: "A 3979-es porton; a hoszt a játékban indít szervert, a kliens -n kapcsolóval csatlakozik.",
-			Exe:  []string{"openttd.exe", "OpenTTD.exe"},
-			Port: 3979, Protocol: "both", ConfigKind: "openttd", AutoConnect: true, NoAccount: true, AutoInstall: true,
-			HostArgs: []string{"-c", "{CONFIG}"},
-			JoinArgs: []string{"-c", "{CONFIG}", "-n", "127.0.0.1:{PORT}"},
+			Note:   "Valódi dedikált szerver (-D) a 3979-es porton, előre generált pályával; a kliens -n kapcsolóval csatlakozik. Az OpenGFX/OpenSFX/OpenMSX alapcsomagok beépítve, offline is indul.",
+			Exe:    []string{"openttd.exe", "OpenTTD.exe"},
+			Server: []string{"openttd.exe", "OpenTTD.exe"},
+			Port:   3979, Protocol: "both", ConfigKind: "openttd", Dedicated: true, AutoConnect: true, NoAccount: true, AutoInstall: true,
+			FlexiblePort: true,
+			HostArgs:     []string{"-D", "-c", "{CONFIG}", "-G", "{SEED}", "-X"},
+			JoinArgs:     []string{"-c", "{CONFIG}", "-n", "127.0.0.1:{PORT}"},
 		},
 		{
 			Key: "warzone2100", Name: "Warzone 2100", Genre: "3D RTS", Folder: "Warzone2100",
 			ExtractAs: "Warzone2100", Download: "https://github.com/Warzone2100/warzone2100/releases",
 			Repo: "Warzone2100/warzone2100", AssetMatch: "(?i)(win64|windows).*portable.*\\.zip$",
-			Note: "A --host és --join kapcsolókkal a 2100-as porton; a konfiguráció a mentésmappába kerül.",
+			Note: "A --host és --join kapcsolókkal a 2100-as porton; portmapping nélkül (nincs admin/UPnP), a helyi kliens 127.0.0.1-re csatlakozik.",
 			Exe:  []string{"warzone2100.exe", "Warzone2100.exe"},
 			Port: 2100, Protocol: "both", ConfigKind: "warzone", AutoConnect: true, NoAccount: true, AutoInstall: true,
-			HostArgs: []string{"--host", "--configdir", "{SAVE}\\config"},
-			JoinArgs: []string{"--join", "127.0.0.1:{PORT}", "--configdir", "{SAVE}\\config"},
+			FlexiblePort: true,
+			HostArgs:     []string{"--host", "--gameport={PORT}", "--portmapping=0", "--configdir={SAVE}\\config", "--window"},
+			JoinArgs:     []string{"--join=127.0.0.1:{PORT}", "--configdir={SAVE}\\config", "--window"},
 		},
 	}
 }
@@ -175,7 +168,7 @@ type Detected struct {
 
 // Detect megkeresi a games/ mappában a profilhoz tartozó futtatható fájlokat.
 func Detect(gamesDir string) []Detected {
-	out := make([]Detected, 0, 11)
+	out := make([]Detected, 0, len(Catalog()))
 	for _, p := range Catalog() {
 		d := Detected{Profile: p, Root: gamesDir, Dir: filepath.Join(gamesDir, p.Folder)}
 		if exe := findExe(gamesDir, p.Folder, p.Exe); exe != "" {
@@ -187,6 +180,15 @@ func Detect(gamesDir string) []Detected {
 			d.Found = true
 		}
 		d.ServerExe = findExe(gamesDir, p.Folder, p.Server)
+		// Dedikált szerverhez a kliens exe-t is használhatjuk (pl. OpenTTD -D).
+		if d.ServerExe == "" && p.Dedicated && d.Exe != "" {
+			for _, s := range p.Server {
+				if strings.EqualFold(filepath.Base(d.Exe), s) {
+					d.ServerExe = d.Exe
+					break
+				}
+			}
+		}
 		out = append(out, d)
 	}
 	return out
@@ -224,12 +226,12 @@ func findExe(gamesDir, folder string, names []string) string {
 				}
 				return nil
 			}
-			baseName := strings.ToLower(d.Name())
+			baseName := d.Name()
 			for _, want := range names {
-				if baseName != strings.ToLower(filepath.Base(want)) {
+				if !strings.EqualFold(baseName, filepath.Base(want)) {
 					continue
 				}
-				if strings.Contains(strings.ToLower(want), "/") {
+				if strings.Contains(want, "/") {
 					rel, _ := filepath.Rel(gamesDir, path)
 					if !strings.HasSuffix(strings.ToLower(filepath.ToSlash(rel)), strings.ToLower(filepath.ToSlash(want))) {
 						continue
@@ -265,8 +267,19 @@ type Prepared struct {
 	Env     []string
 	Files   []string
 	// Hidden igaz, ha háttérben futó kiszolgálót indítunk (dedikált szerver).
-	// Játékos klienst soha nem rejtünk el, mert akkor „nem indul el” látszatot kelt.
-	Hidden bool
+	// A játékos klienst soha nem rejtjük el.
+	Hidden  bool
+	Title   string
+	LogPath string
+	// Connect a kliens által ténylegesen használt cím (127.0.0.1:port).
+	Connect string
+	// Route a jelenleg használt hálózati út (Direkt LAN / Adaptív port / PathFind Tunnel).
+	Route string
+	// NoStdin igaz, ha a játék nem vár konzol-bemenetet (pl. SuperTuxKart
+	// szerver mód); ilyenkor nem csatolunk stdin-t, hogy ne spam-elje a logot.
+	NoStdin bool
+	// Color a generált játékos-/csapatszín (hex, pl. #12ab34).
+	Color string
 }
 
 // SaveDir a játék személyes mentésmappája a Saved Games alatt.
@@ -296,6 +309,39 @@ func expand(tmpl []string, vars map[string]string) []string {
 	return out
 }
 
+// randomColor véletlenszerű, élénk de sötét szöveggel is olvasható színt ad.
+func randomColor() string {
+	palette := []string{
+		"#e6194b", "#3cb44b", "#4363d8", "#f58231", "#911eb4",
+		"#42d4f4", "#f032e6", "#bfef45", "#fabed4", "#469990",
+		"#dcbeff", "#9a6324", "#800000", "#aaffc3", "#808000",
+		"#000075", "#a9a9a9", "#ffe119", "#ff4500", "#00ced1",
+	}
+	n, err := rand.Int(rand.Reader, big.NewInt(int64(len(palette))))
+	if err != nil {
+		return palette[0]
+	}
+	return palette[n.Int64()]
+}
+
+func hexToInt(h string) int {
+	h = strings.TrimPrefix(h, "#")
+	v, err := strconv.ParseInt(h, 16, 64)
+	if err != nil {
+		return 0xff0000
+	}
+	return int(v)
+}
+
+// randomSeed egy véletlenszerű pályamag (OpenTTD-hez).
+func randomSeed() int {
+	n, err := rand.Int(rand.Reader, big.NewInt(2000000000))
+	if err != nil {
+		return 424242
+	}
+	return int(n.Int64()) + 1
+}
+
 // Prepare előkészíti a mentésmappát, a konfigurációkat és a parancssort.
 func Prepare(d Detected, opt PrepareOptions) (*Prepared, error) {
 	if !d.Found || d.Exe == "" {
@@ -303,6 +349,10 @@ func Prepare(d Detected, opt PrepareOptions) (*Prepared, error) {
 	}
 	if opt.Port <= 0 {
 		opt.Port = d.Profile.Port
+	}
+	name := strings.TrimSpace(opt.Username)
+	if name == "" {
+		name = "Jatekos"
 	}
 	save := SaveDir(opt.SavesRoot, d.Profile.ExtractAs)
 	for _, dir := range []string{save, filepath.Join(save, "config")} {
@@ -315,26 +365,37 @@ func Prepare(d Detected, opt PrepareOptions) (*Prepared, error) {
 		return nil, err
 	}
 	exe := d.Exe
+	hidden := false
 	if opt.Host && d.Profile.Dedicated && d.ServerExe != "" {
 		exe = d.ServerExe
+		hidden = true
 	}
 	// Biztonsági háló: a játék csak a saját, relatív games/ mappából indítható.
 	if d.Root != "" && !isSubDir(d.Root, exe) {
 		return nil, fmt.Errorf("a %s futtatható fájlja a games mappán kívül esik: %s", d.Profile.Name, exe)
 	}
-	p := &Prepared{Profile: d.Profile, Exe: exe, Dir: filepath.Dir(exe), SaveDir: save, Env: env}
-	p.Hidden = opt.Host && d.Profile.Dedicated && d.ServerExe != "" && strings.EqualFold(exe, d.ServerExe)
-	files, err := writeConfigs(d.Profile, save, opt.Username, opt.Port, opt.Host, exe)
+	color := randomColor()
+	p := &Prepared{Profile: d.Profile, Exe: exe, Dir: filepath.Dir(exe), SaveDir: save, Env: env, Hidden: hidden, Color: color}
+	if hidden || opt.Host {
+		p.Title = fmt.Sprintf("%s - %s (szerver)", name, d.Profile.Name)
+		p.LogPath = filepath.Join(save, "PathForge_server.log")
+	} else {
+		p.Title = fmt.Sprintf("%s - %s", name, d.Profile.Name)
+		p.LogPath = filepath.Join(save, "PathForge_game.log")
+	}
+	files, err := writeConfigs(d.Profile, save, name, opt.Port, opt.Host, exe, color)
 	if err != nil {
 		return nil, err
 	}
 	p.Files = files
 	vars := map[string]string{
-		"NAME": opt.Username, "PORT": strconv.Itoa(opt.Port), "IP": "127.0.0.1",
+		"NAME": name, "PORT": strconv.Itoa(opt.Port), "IP": "127.0.0.1",
 		"SAVE": save, "CONFIG": configFileFor(save, d.Profile.ConfigKind),
 		"WORLD":         worldDirFor(save, d.Profile.ConfigKind),
 		"SERVER_CONFIG": serverConfigFor(save, d.Profile),
 		"GAME_DIR":      p.Dir,
+		"COLOR":         strings.TrimPrefix(color, "#"),
+		"SEED":          strconv.Itoa(randomSeed()),
 	}
 	tmpl := d.Profile.JoinArgs
 	if opt.Host {
@@ -345,10 +406,16 @@ func Prepare(d Detected, opt PrepareOptions) (*Prepared, error) {
 	}
 	args := expand(tmpl, vars)
 	args = append(args, expand(d.Profile.SaveArgs, vars)...)
-	if opt.Host && d.Profile.Key == "xonotic" && !strings.Contains(strings.ToLower(filepath.Base(exe)), "dedicated") {
-		args = append([]string{"-dedicated"}, args...)
+	// STK szerver módja nem vár konzol-bemenetet.
+	if d.Profile.ConfigKind == "stk" && opt.Host {
+		p.NoStdin = true
+	}
+	if opt.Host && d.Profile.ConfigKind == "stk" {
+		// SuperTuxKart szerver mód nem vár konzol-bemenetet.
+		p.NoStdin = true
 	}
 	p.Args = args
+	p.Connect = fmt.Sprintf("127.0.0.1:%d", opt.Port)
 	return p, nil
 }
 
@@ -359,7 +426,9 @@ func configFileFor(save, kind string) string {
 	case "luanti":
 		return filepath.Join(appDataOf(save), "minetest.conf")
 	case "openttd":
-		return filepath.Join(appDataOf(save), "openttd.cfg")
+		return filepath.Join(save, "openttd.cfg")
+	case "armagetron":
+		return filepath.Join(save, "user.cfg")
 	default:
 		return filepath.Join(appDataOf(save), "pathforge.cfg")
 	}
@@ -375,11 +444,13 @@ func worldDirFor(save, kind string) string {
 func serverConfigFor(save string, p Profile) string {
 	switch p.ConfigKind {
 	case "stk":
-		return filepath.Join(appDataOf(save), "supertuxkart", "server_config.xml")
+		return filepath.Join(save, "supertuxkart", "server_config.xml")
 	case "teeworlds":
 		return filepath.Join(appDataOf(save), "Teeworlds", "server.cfg")
-	case "xonotic":
-		return filepath.Join(appDataOf(save), "xonotic", "data", "server.cfg")
+	case "openttd":
+		return filepath.Join(save, "openttd.cfg")
+	case "armagetron":
+		return filepath.Join(save, "settings_custom.cfg")
 	default:
 		return filepath.Join(appDataOf(save), "server.cfg")
 	}
@@ -398,7 +469,7 @@ func writeFile(path, content string) error {
 	return os.WriteFile(path, []byte(content), 0o644)
 }
 
-func writeConfigs(p Profile, save, name string, port int, host bool, exe string) ([]string, error) {
+func writeConfigs(p Profile, save, name string, port int, host bool, exe, color string) ([]string, error) {
 	var files []string
 	write := func(path, content string) error {
 		if err := writeFile(path, content); err != nil {
@@ -409,8 +480,8 @@ func writeConfigs(p Profile, save, name string, port int, host bool, exe string)
 	}
 	switch p.ConfigKind {
 	case "stk":
-		players := stkPlayersXML(name)
-		base := filepath.Join(appDataOf(save), "supertuxkart")
+		players := stkPlayersXML(name, color)
+		base := filepath.Join(save, "supertuxkart")
 		dirs := stkConfigDirs(base)
 		for _, dir := range dirs {
 			if err := write(filepath.Join(dir, "players.xml"), players); err != nil {
@@ -421,30 +492,21 @@ func writeConfigs(p Profile, save, name string, port int, host bool, exe string)
 			}
 		}
 		if host {
-			if err := write(serverConfigFor(save, p), stkServerXML(name, port)); err != nil {
+			if err := write(serverConfigFor(save, p), stkServerXML(name, port, color)); err != nil {
 				return files, err
 			}
 		}
 	case "teeworlds":
-		settings := fmt.Sprintf("player_name \"%s\"\ncl_show_welcome 0\ncl_auto_demo 0\n", strings.ReplaceAll(name, "\"", ""))
+		settings := fmt.Sprintf("player_name \"%s\"\ncl_show_welcome 0\ncl_auto_demo 0\nplayer_color_body %d\nplayer_color_feet %d\n",
+			strings.ReplaceAll(name, "\"", ""), hexToInt(color)%1000000, (hexToInt(color)/7)%1000000)
 		for _, f := range []string{"settings_ddnet.cfg", "settings.cfg"} {
 			if err := write(filepath.Join(appDataOf(save), "Teeworlds", f), settings); err != nil {
 				return files, err
 			}
 		}
 		if host {
-			cfg := fmt.Sprintf("sv_name \"%s PathForge\"\nsv_port %d\nsv_register 0\nsv_map dm1\nsv_max_clients 8\nsv_rcon_password %s\n", name, port, randomPass())
-			if err := write(serverConfigFor(save, p), cfg); err != nil {
-				return files, err
-			}
-		}
-	case "xonotic":
-		if err := write(filepath.Join(appDataOf(save), "xonotic", "data", "autoexec.cfg"),
-			fmt.Sprintf("name \"%s\"\n", strings.ReplaceAll(name, "\"", ""))); err != nil {
-			return files, err
-		}
-		if host {
-			cfg := fmt.Sprintf("sv_public 0\nhostname \"%s PathForge\"\nport %d\nnet_address 0.0.0.0\nmaxplayers 12\n", name, port)
+			cfg := fmt.Sprintf("sv_name \"%s PathForge\"\nsv_port %d\nsv_register 0\nsv_map dm1\nsv_max_clients 8\nsv_rcon_password %s\n",
+				name, port, randomPass())
 			if err := write(serverConfigFor(save, p), cfg); err != nil {
 				return files, err
 			}
@@ -463,14 +525,88 @@ func writeConfigs(p Profile, save, name string, port int, host bool, exe string)
 			return files, err
 		}
 	case "openttd":
-		cfg := fmt.Sprintf("[misc]\nfullscreen = false\n[network]\nserver_name = %s PathForge\nserver_port = %d\n", name, port)
+		cfg := openttdConfig(name, port, host, color)
 		if err := write(configFileFor(save, "openttd"), cfg); err != nil {
 			return files, err
 		}
+	case "armagetron":
+		if err := write(configFileFor(save, "armagetron"), armagetronUserCfg(name, color)); err != nil {
+			return files, err
+		}
+		if host {
+			if err := write(serverConfigFor(save, p), armagetronServerCfg(name, port)); err != nil {
+				return files, err
+			}
+		}
+	case "warzone":
+		cfg := fmt.Sprintf("playerName=%s\ncolour=%s\n", name, strings.TrimPrefix(color, "#"))
+		if err := write(filepath.Join(save, "config", "config"), cfg); err != nil {
+			return files, err
+		}
+	case "openra":
+		if err := write(filepath.Join(save, "openra-settings.yaml"),
+			fmt.Sprintf("Player:\n\tName: %s\n\tColor: %s\n", name, color)); err != nil {
+			return files, err
+		}
 	}
-	info := fmt.Sprintf("PathForge LAN\nJáték: %s\nFelhasználó: %s\nMentésmappa: %s\nIndítás: %s\n", p.Name, name, save, exe)
+	info := fmt.Sprintf("PathForge LAN\nJáték: %s\nFelhasználó: %s\nSzín: %s\nMentésmappa: %s\nIndítás: %s\n", p.Name, name, color, save, exe)
 	_ = write(filepath.Join(save, "PathForge_jatek_info.txt"), info)
 	return files, nil
+}
+
+// openttdConfig a teljes, offline is működő OpenTTD konfiguráció.
+func openttdConfig(name string, port int, host bool, color string) string {
+	// Az OpenTTD 16 cégszínt ismer (0..15); a véletlen színből stabil
+	// leképezéssel választunk, hogy mindig érvényes legyen.
+	colour := 0
+	for _, r := range color {
+		colour = (colour*31 + int(r)) % 16
+	}
+	return fmt.Sprintf(`[misc]
+fullscreen = false
+language = english_US
+autosave = monthly
+[sound]
+music_volume = 0
+[graphics]
+fullscreen = false
+resolution = 1280,720
+[network]
+client_name = %s
+server_name = %s PathForge
+server_port = %d
+server_advertise = false
+lan_internet = 1
+server_password =
+company_password =
+reload_cfg = false
+[game]
+difficulty = 1
+company_colour = %d
+`, name, name, port, colour)
+}
+
+func armagetronUserCfg(name, color string) string {
+	safe := strings.ReplaceAll(name, "\"", "")
+	return fmt.Sprintf(`# PathForge - előre beállított kliens konfiguráció
+PLAYER_1 %s
+PLAYER_RANDOM_COLOR 1
+LANGUAGE_FIRST American English
+LANGUAGE_SECOND Hungarian
+AUTO_TEAM 1
+`, safe)
+}
+
+func armagetronServerCfg(name string, port int) string {
+	safe := strings.ReplaceAll(name, "\"", "")
+	return fmt.Sprintf(`# PathForge - dedikált szerver
+SERVER_NAME %s PathForge
+SERVER_PORT %d
+MAX_CLIENTS 12
+MIN_PLAYERS 0
+BACKWARD_COMPATIBILITY 1
+TALK_TO_MASTER 0
+`, safe, port)
 }
 
 func stkConfigDirs(base string) []string {
@@ -489,7 +625,7 @@ func stkConfigDirs(base string) []string {
 	return dirs
 }
 
-func stkPlayersXML(name string) string {
+func stkPlayersXML(name, color string) string {
 	safe := html.EscapeString(name)
 	uid := 1
 	for _, r := range name {
@@ -499,6 +635,15 @@ func stkPlayersXML(name string) string {
 		}
 	}
 	uid = uid%2000000000 + 1
+	// Kart-szín sáv: 0..4 (a SuperTuxKart ennyit ismer a default-kart-color mezőben)
+	kartColor := 0
+	for i, c := range name {
+		kartColor += int(c) * (i + 1)
+	}
+	if kartColor < 0 {
+		kartColor = -kartColor
+	}
+	kartColor = kartColor % 5
 	tracks := []string{
 		"abyss", "candela_city", "cocoa_temple", "cornfield_crossing", "fortmagma",
 		"gp1", "gp2", "gp3", "gp4", "granparadiso_island", "green_valley", "hacienda",
@@ -509,12 +654,13 @@ func stkPlayersXML(name string) string {
 	var b strings.Builder
 	b.WriteString("<?xml version=\"1.0\"?>\n<players version=\"1\">\n")
 	fmt.Fprintf(&b, "  <current player=\"%s\"/>\n", safe)
-	fmt.Fprintf(&b, "  <player name=\"%s\" guest=\"false\" use-frequency=\"3\" unique-id=\"%d\" is-default=\"true\" default-kart-color=\"0\">\n", safe, uid)
+	fmt.Fprintf(&b, "  <player name=\"%s\" guest=\"false\" use-frequency=\"3\" unique-id=\"%d\" is-default=\"true\" default-kart-color=\"%d\">\n", safe, uid, kartColor)
 	b.WriteString("    <story-mode first-time=\"false\">\n")
 	for _, t := range tracks {
 		fmt.Fprintf(&b, "      <%s solved=\"won\" best_while_slower=\"false\"/>\n", t)
 	}
 	b.WriteString("    </story-mode>\n    <achievements online=\"false\"/>\n  </player>\n</players>\n")
+	b.WriteString("<!-- kart szín: " + color + " -->\n")
 	return b.String()
 }
 
@@ -526,11 +672,12 @@ func stkUserConfig(name string) string {
   <menu-tutorial-done value="true"/>
   <kart-tutorial-done value="true"/>
   <internet-status value="0"/>
+  <language value="hu"/>
 </config>
 `, html.EscapeString(name))
 }
 
-func stkServerXML(name string, port int) string {
+func stkServerXML(name string, port int, color string) string {
 	return fmt.Sprintf(`<?xml version="1.0"?>
 <server-config version="6">
   <server-name value="%s PathForge"/>
@@ -540,14 +687,15 @@ func stkServerXML(name string, port int) string {
   <gp-track-count value="3"/>
   <soccer-goal-target value="false"/>
   <wan-server value="false"/>
-  <enable-console value="false"/>
+  <enable-console value="true"/>
   <server-max-players value="8"/>
   <private-server-password value=""/>
-  <motd value="PathForge LAN"/>
+  <motd value="PathForge LAN – %s"/>
   <ai-handling value="false"/>
   <ai-anywhere value="false"/>
 </server-config>
-`, html.EscapeString(name), port)
+<!-- szín: %s -->
+`, html.EscapeString(name), port, html.EscapeString(color), color)
 }
 
 // RedirectedEnv a játék konfigurációját és mentéseit a semleges mentésmappába irányítja.

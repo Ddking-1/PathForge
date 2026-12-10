@@ -4,15 +4,18 @@
 > **Ez a szoftver AI-val készült. Használat előtt olvasd el a korlátokat, és csak megbízható, helyi hálózaton (LAN) futtasd, saját felelősségedre.**
 > **This software was built with AI. Read the limitations first and run it only on a trusted local network (LAN), at your own risk.**
 
-Portable, zero-config LAN mesh: discovery, encrypted chat, file transfer and an 11-game launcher in a single Windows `.exe`.
+Portable, zero-config LAN mesh: discovery, encrypted chat, file transfer, a game launcher **and an admin-free adaptive tunnel (PathFind)** in a single Windows `.exe`.
 
 ---
 
-## Letöltés
+## Letöltés (v1.0.8)
 
-- **Teljes csomag (v1.0.7, 1.0.6 motor)**: <https://github.com/Ddking-1/PathForge/releases/tag/v1.0.7> - `PathForge_LAN_Pack.zip` (9 játék + exe)
-- **Csak az exe (v1.0.6)**: <https://github.com/Ddking-1/PathForge/releases/tag/v1.0.6> - `PathForge.exe`
-- **Tükör (regisztráció nélkül)**: https://send.vis.ee/download/2d5af4867e648bc4/#rnAWhU6y5WvHCpvsRDhbTQ - 3 napig vagy 20 letöltésig, a ZIP MD5-e: `7CB7D4FB57EF253EE8EDEDD3224EE7A6`
+| Mit | Hol |
+| --- | --- |
+| **Teljes csomag (9 játék + exe)** | [v1.0.8 Release](https://github.com/Ddking-1/PathForge/releases/tag/v1.0.8) – `PathForge_LAN_Pack_v1.0.8.zip` |
+| **Csak az exe** | ugyanott – `PathForge.exe` |
+| **Tükör (regisztráció nélkül)** | `MIRROR_LINK_PLACEHOLDER` |
+| **GitHub automatikus tükör** | `https://ghproxy.net/https://github.com/Ddking-1/PathForge/releases/download/v1.0.8/PathForge_LAN_Pack_v1.0.8.zip` |
 
 ---
 
@@ -22,62 +25,68 @@ Portable, zero-config LAN mesh: discovery, encrypted chat, file transfer and an 
 
 A PathForge egyetlen `PathForge.exe`, ami elindulás után megnyit egy helyi webes felületet (`http://127.0.0.1:8787`), és automatikusan megtalálja a hálózaton futó többi PathForge példányt. Nem kell szerver, portforward, regisztráció vagy jelszó – csak egy felhasználónév.
 
+### Új a v1.0.8-ban
+
+- **Hosztolás admin nélkül** – a webes **Hosztolás** gomb a saját gépeden mindig működik, Windows-admin vagy Game Admin jog nélkül. (Távoli kirúgás / szerepkör-adás továbbra is admin.)
+- **PathFind adaptív hálózat** – ha a játék portja foglalt vagy a hálózat blokkolja, a PathForge másik, működő portra hangolja a szervert és a klienst, vagy a saját mux-alagútján viszi át a forgalmat. A kliens mindig `127.0.0.1:<játékport>`-ra csatlakozik, a szerver `0.0.0.0`-n figyel – így nincs Hairpin NAT hiba.
+- **Útvonal kijelzés** – a weben és a játék saját termináljában is látszik: `Direkt LAN` / `Adaptív port` / `PathFind Tunnel`.
+- **Játékonként külön terminál** – minden indított szerver és kliens saját, látható konzolablakban fut, élő kimenettel; ugyanez a log a weben is olvasható.
+- **Előre beállított név, nyelv, szín** – a PathForge-ban megadott név kerül minden játékba (üresen: `Jatekos`), amerikai angol nyelv, és minden játékos-/csapatszín **véletlenszerű**.
+- **Beépített OpenTTD alapcsomagok** – OpenGFX / OpenSFX / OpenMSX a `baseset` mappában, 100% offline indulás.
+- **Valódi dedikált szerverek** – OpenTTD `-D`, Armagetron `armagetronad_dedicated.exe`, Warzone 2100 `--host`, SuperTuxKart `--server-config --lan-server`.
+- **Kisebb csomag** – UPX + veszteséges média-tömörítés + archivum-újracsomagolás (a játéklogika érintetlen).
+
 ### Fő funkciók
 
-- **Automatikus felderítés**: IPv6 link-local multicast, mDNS, broadcast, **unicast alhálózat-kopogtatás** (a routeren is átmegy), TCP/UDP próbák, STUN, opcionális QUIC/HTTP3 álca, UDP hole punch, **valódi NAT-cím tanulás** (a peer lyukasztó csomagjából), passzív nyomok (DNS cache, netstat, LLMNR, SSDP, NBNS).
-- **Jelentés (hol a lyuk)**: a felület tetején a **Jelentés** gomb, valamint `/api/report.json` és `/api/report.md`. Megmutatja az aktív csatornákat, a peer-enkénti kapcsolatot, a sikertelen cím/port próbákat, a helyi alhálózatokat és a védelmi számlálókat.
-- **Gyors felderítés**: induláskor azonnal, majd 1,5 / 4 / 8 mp múlva, utána 20 mp-enként; célzott /24 (max. 508 cím) plusz a megismert peer-ek /24-e, duplikátum-szűréssel. Új címnél azonnali kör.
-- **Védelem**: Ed25519-tel aláírt hirdetések, ID = kulcs-hash (hamis név kizárva), forrás-IP korlát 512 csomag/mp/IP; az elutasított és korlátozott csomagok száma a jelentésben látszik.
-- **Titkosított kapcsolat**: TLS 1.3 + yamux multiplexálás, Ed25519 identitás, TOFU kulcs-pin.
-- **Telemetria és admin**: admin kulccsal (lásd lent) látható minden kliens névvel, hostnévvel, IP-kkel, publikus IP-vel, OS-verzióval, kapcsolattípussal, pinggel és aktuális játékkal. Kirúgás (5 perces kitiltás), Game Admin jog adása/elvétele, szoba újraindítása.
+- **Automatikus felderítés**: IPv6 link-local multicast, mDNS, broadcast, **unicast alhálózat-kopogtatás**, TCP/UDP próbák, STUN, opcionális QUIC/HTTP3 álca, UDP hole punch, valódi NAT-cím tanulás.
+- **Jelentés (hol a lyuk)**: a felső sávban a **Jelentés** gomb, valamint `/api/report.json` és `/api/report.md`.
+- **Védelem**: Ed25519-tel aláírt hirdetések, ID = kulcs-hash, forrás-IP korlát 512 csomag/mp/IP.
+- **Titkosított kapcsolat**: TLS 1.3 + yamux multiplexálás, TOFU kulcs-pin.
+- **Telemetria és admin**: admin kulccsal minden kliens névvel, hostnévvel, IP-kkel, OS-verzióval, pinggel és aktuális játékkal; kirúgás, Game Admin jog, szoba-újraindítás.
 - **Chat és fájlátvitel**: szobachat, drag & drop fájlküldés; a fogadott fájlok ide kerülnek: `%USERPROFILE%\Downloads\PathForge`.
-- **Játéklauncher**: 11 játék, hiányzó játékok automatikus letöltése (GitHub release / hivatalos URL), haladásjelzéssel.
-- **Smart memory**: a sikeres útvonalak a `%USERPROFILE%\Saved Games\PathForge_Cache\routes.json` fájlba mentődnek, és induláskor nem blokkoló módon újrapróbálódnak.
-- **Hordozhatóság**: a `games\` mappa tiszta marad; a mentések és konfigok ide mennek: `%USERPROFILE%\Saved Games\PathForge_Saves\<Játék>`. A tutorialok és a profilregisztráció előre be vannak állítva.
+- **Játéklauncher**: 9 játék, hiányzó játékok automatikus letöltése.
+- **Hordozhatóság**: a `games\` mappa tiszta marad; a mentések és konfigok ide mennek: `%USERPROFILE%\Saved Games\PathForge_Saves\<Játék>`.
 
 ### Használat
 
-1. Csomagold ki a `PathForge_LAN_Pack.zip` fájlt, és indítsd a `PathForge_Portable\PathForge.exe`-t.
-2. Add meg a felhasználónevedet – ez minden játéknak automatikusan átadódik.
-3. A böngésző megnyílik. A „Tipp megadása (IP / Hostname / Port)” mezővel azonnal célzottan kereshetsz egy gépet.
-4. Játékok fül: ha egy játék hiányzik, kattints az **Automata letöltés** gombra, vagy futtasd a `games\download_all_games.ps1` szkriptet.
-5. Hosztolás: a saját gépeden a **Hosztolás** gomb azonnal működik (helyi admin), így a többieknél megjelenik az egykattintásos **Csatlakozás**. A **Saját játék** gomb szoba nélkül, helyben indít.
+1. Csomagold ki a ZIP-et, és indítsd a `PathForge.exe`-t (nincs telepítés, nincs UAC).
+2. Add meg a neved (ez lesz minden játékban a játékosnév).
+3. A másik gépen is indítsd el a PathForge-ot – pár másodperc alatt megtalálják egymást.
+4. **Játékok** fül → **Hosztolás**. A szerver és a saját kliensed külön terminálablakban indul; a weben látod az útvonalat és az élő szerver-logot.
+5. A többieknél a játék megjelenik a listában **Csatlakozás** gombbal.
 
-### Admin
+### PathFind – admin nélküli adaptív tunnel
 
-- Az admin felület privát kulccsal érhető el (a kulcs nem része a forrásnak vagy a dokumentációnak).
-- A program futtatásához **nem kell Windows adminisztrátori jog (UAC)**: normál felhasználóként indul, és csak a saját profil mappáiba ír (`%LOCALAPPDATA%`, `%USERPROFILE%\Saved Games`, `%USERPROFILE%\Downloads`).
-- A token 4 óráig érvényes; IP-nként percenként 6 hibás próbálkozás engedett.
+A PathFind felderíti, mely portokon és útvonalakon lehet átjutni a két gép között, majd a játékot ehhez igazítja:
 
-### Hálózati mód és tűzfal (Windows admin nélkül)
+1. **Dinamikus port-adaptáció** – ha a játék portja foglalt/blokkolt, de a játék portot állít (parancssor vagy config), a szerver és a kliens is arra a portra áll be.
+2. **User-space tunnel** – ha a játék portja zárt, de van működő útvonal, a PathForge a saját multiplexált, titkosított csatornáján továbbítja a TCP/UDP forgalmat. A szerver oldalon a tunnel a helyi játékportra csatlakozik, a kliens oldalon egy `127.0.0.1:<játékport>` loopback port nyílik – a játék azt hiszi, helyi szerverhez csatlakozik. Minden port 1024 felett van, **nincs admin/UAC**.
+3. **Átláthatóság** – az aktuális út (`Direkt LAN`, `Adaptív port`, `PathFind Tunnel`) a weben és a játék termináljában is látszik.
 
-A program induláskor kiolvassa a Windows tűzfal szabályait (registry, admin jog nélkül). Ha a bejövő forgalom engedélyezett az exe-hez, **teljes módban** indul (TCP + QUIC). Ha nincs engedély (vagy tiltó szabály van), automatikusan **tűzfal-barát UDP módba** vált: csak UDP/QUIC socketet nyit, TCP figyelőt nem, így a Windows **nem kér engedélyt**. A kapcsolat a két fél kimenő UDP csomagjaival (lyukasztással) jön létre, admin nélkül is. A felület tetején megjelenő sávon a **Teljes hálózati mód (TCP) bekapcsolása** gombbal lehet utólag TCP figyelőt nyitni.
+### Tűzfal (Windows admin nélkül)
 
-Ha a két gép nem egy alhálózaton van (a broadcast nem megy át a routeren), a program **unicast kopogtatással** végigkérdezi a helyi /24-es tartományt, és a peer hirdetése mellé küldött **lyukasztó csomagból megtanulja a másik fél valódi, külső IP:port párját**, majd arra küldi a QUIC lyukasztást. Így a NAT mögötti, „elzártabb" gép is elérhető, továbbra is admin és UAC nélkül.
+A program sosem kér rendszergazdai jogot. Ha a Windows tűzfal tiltja a bejövő forgalmat, automatikusan **tűzfal-barát UDP módba** vált (csak kimenő UDP + hole punch). Ha a weben a sárga tűzfal-figyelmeztetést látod, a LAN/publikus játékosoknak egyszer engedélyezniük kell a hozzáférést – vagy használhatják a PathFind Tunnel-t, ami ezt megkerüli.
 
-Amit ez **nem** tud: hamis forrás-címet (spoofing) beállítani – ahhoz nyers socket és admin jog kellene. A sikeres áttörés mindig kölcsönös, kimenő forgalmon alapul, ezért nem is kell hozzá emelés.
+- `-listen auto` (alap): a tűzfal-státusz dönt.
+- `-listen on` / `-listen off`: kényszerített mód.
+- `-fix-firewall`: opcionális, egyszeri UAC-os segéd (nem kötelező).
 
-- `-listen auto` (alap): a tűzfal-státusz dönt (engedélyezett → teljes, tiltott/ismeretlen → UDP).
-- `-listen on`: mindenképp teljes mód (TCP + QUIC).
-- `-listen off`: soha nem nyit portot.
-- `-fix-firewall`: opcionális, egyszeri UAC-os segéd, ami allow szabályt ad az exe-hez. Nem kötelező, a program enélkül is működik.
+### Játékok (9)
 
-### Játékok
-
-SuperTuxKart, Teeworlds, Xonotic, Hedgewars, OpenRA, Luanti (Minetest), Zero-K, Battle for Wesnoth, Armagetron Advanced, OpenTTD, Warzone 2100.
+SuperTuxKart, Teeworlds, Hedgewars, OpenRA, Luanti (Minetest), Battle for Wesnoth, Armagetron Advanced, OpenTTD, Warzone 2100.
 
 **Korlátok:**
-- A Zero-K saját fiókot igényel a lobbyhoz; a PathForge ezt nem tudja kiváltani.
-- A Hedgewars / Armagetron / Wesnoth / OpenRA automatikus csatlakozása best-effort, élesben nem tesztelt.
-- A játékok automatikus letöltése a játékok hivatalos kiadási oldalait használja; ha egy kiadás neve megváltozik, a letöltés kézi lehet.
+- A Xonotic és a Zero-K a v1.0.8-ból kikerült: a Zero-K offline/LAN host nélkül nem értelmezhető, a Xonotic pedig a 2,2 GB-os csomagkeretbe nem fért bele tömörítés után sem.
+- A Hedgewars / Wesnoth / OpenRA automatikus csatlakozása best-effort.
+- Az automatikus letöltés a játékok hivatalos kiadási oldalait használja; ha egy kiadás neve megváltozik, a letöltés kézi lehet.
 
 ### Mappák
 
 | Tartalom | Hely |
 | --- | --- |
 | Identitás, beállítások, napló | `%LOCALAPPDATA%\PathForge` |
-| Játékok (hordozható) | `PathForge_Portable\games\` |
-| Mentések | `%USERPROFILE%\Saved Games\PathForge_Saves\` |
+| Játékok (hordozható) | `<PathForge mappa>\games\` |
+| Mentések és játék-konfigok | `%USERPROFILE%\Saved Games\PathForge_Saves\` |
 | Útvonal-gyorsítótár | `%USERPROFILE%\Saved Games\PathForge_Cache\routes.json` |
 | Fogadott fájlok | `%USERPROFILE%\Downloads\PathForge` |
 
@@ -86,25 +95,29 @@ SuperTuxKart, Teeworlds, Xonotic, Hedgewars, OpenRA, Luanti (Minetest), Zero-K, 
 ```powershell
 go mod tidy
 go test ./...
-go build -trimpath -ldflags="-s -w -H=windowsgui" -o PathForge_Portable\PathForge.exe .\cmd\pathforge
+go build -trimpath -ldflags="-s -w -H=windowsgui" -o PathForge.exe .\cmd\pathforge
 ```
-
-Követelmény: Go 1.26+ (Windows). A kétpéldányos integrációs teszt: `test\integration.ps1`.
 
 ---
 
 ## English
 
-A single portable Windows executable that discovers other PathForge instances on the LAN, opens a local dark web UI, and provides encrypted chat, file transfer, per-client telemetry, an admin panel and an 11-game launcher. No account, no password – just a username.
+A single portable Windows executable that discovers other PathForge instances on the LAN, opens a local dark web UI, and provides encrypted chat, file transfer, per-client telemetry, an admin panel and a 9-game launcher. No account, no password – just a username.
 
-- **Discovery**: IPv6 link-local multicast, mDNS, broadcast, TCP/UDP probes, STUN, optional QUIC/HTTP3 masquerade, 256-port UDP hole punching, passive recon.
+- **Hosting without admin (v1.0.8)**: the **Host** button works on your own machine without Windows admin or Game Admin rights. Remote kick/roles still require admin.
+- **PathFind adaptive networking (v1.0.8)**: if the game port is taken or blocked, PathForge re-tunes the server and client to a working port, or carries the traffic through its own multiplexed encrypted tunnel. The client always dials `127.0.0.1:<game port>` and the server listens on `0.0.0.0`, which avoids the hairpin-NAT failure.
+- **Route visibility**: `Direkt LAN` / `Adaptív port` / `PathFind Tunnel` is shown both in the web UI and in the game's own terminal window.
+- **Per-game terminals**: every hosted server and client runs in its own visible console window with live output; the same log is readable in the web UI.
+- **Prefilled identity**: the PathForge username (fallback `Jatekos`) is applied to every game, with American English and a **random** player/team colour.
+- **Bundled OpenTTD base sets**: OpenGFX / OpenSFX / OpenMSX ship inside `baseset`, so OpenTTD starts fully offline.
+- **Real dedicated servers**: OpenTTD `-D`, Armagetron `armagetronad_dedicated.exe`, Warzone 2100 `--host`, SuperTuxKart `--server-config --lan-server`.
+- **Discovery**: IPv6 link-local multicast, mDNS, broadcast, unicast subnet probing, TCP/UDP probes, STUN, optional QUIC/HTTP3 masquerade, UDP hole punching, passive recon.
 - **Transport**: TLS 1.3 + yamux, Ed25519 identity, TOFU pinning.
 - **Admin**: the admin panel is available with a private key (the key is not part of the source or the docs). 4-hour tokens, 6 failed attempts/minute/IP, kick blocks a peer for 5 minutes.
-- **No Windows admin needed**: the app runs as a normal user (no UAC prompt) and only writes to your own profile folders (`%LOCALAPPDATA%`, `%USERPROFILE%\Saved Games`, `%USERPROFILE%\Downloads`).
-- **Firewall-aware**: it reads the Windows firewall rules (no admin rights) and only opens a listening port when inbound traffic is already allowed for this exe. Otherwise it starts in **passive mode** (no port, no UAC prompt); the banner button "Hálózati mód bekapcsolása" opens the port later. `-listen auto|on|off` overrides this; rejecting a UAC prompt never stops the app.
+- **No Windows admin needed**: the app runs as a normal user (no UAC prompt) and only writes to your own profile folders.
 - **Files**: received files go to `%USERPROFILE%\Downloads\PathForge`.
 - **Games**: saves are redirected to `%USERPROFILE%\Saved Games\PathForge_Saves\<Game>`; `games\` stays clean.
-- **Limitations**: Zero-K requires its own account; auto-join for Hedgewars/Armagetron/Wesnoth/OpenRA is best-effort and untested.
+- **Limitations**: Xonotic and Zero-K were dropped in v1.0.8 (Zero-K cannot be hosted offline/LAN, Xonotic did not fit the 2.2 GB pack limit after compression). Auto-join for Hedgewars/Wesnoth/OpenRA is best-effort.
 
 **⚠️ AI-Generated Software Warning** – this project was created with AI assistance. Review the code before trusting it on any network, and use it only on a trusted LAN at your own risk.
 

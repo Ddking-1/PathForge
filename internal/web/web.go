@@ -79,6 +79,7 @@ func New(a *app.App, port int) (*Server, error) {
 	mux.HandleFunc("/api/games/join", s.handleJoin)
 	mux.HandleFunc("/api/games/stop", s.handleStop)
 	mux.HandleFunc("/api/games/download", s.handleDownload)
+	mux.HandleFunc("/api/games/log", s.handleGameLog)
 	mux.HandleFunc("/api/admin/login", s.handleAdminLogin)
 	mux.HandleFunc("/api/admin/logout", s.handleAdminLogout)
 	mux.HandleFunc("/api/network/start", s.handleNetworkStart)
@@ -327,6 +328,27 @@ func (s *Server) handleHint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true})
+}
+
+// handleGameLog a játék élő terminál-kimenetét adja vissza (utolsó sorok).
+func (s *Server) handleGameLog(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	key := r.URL.Query().Get("key")
+	if key == "" {
+		fail(w, http.StatusBadRequest, errors.New("hiányzó játék kulcs"))
+		return
+	}
+	text, err := s.app.GameLog(key, 24000)
+	if err != nil {
+		fail(w, http.StatusNotFound, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = io.WriteString(w, text)
 }
 
 func (s *Server) handleHost(w http.ResponseWriter, r *http.Request) {

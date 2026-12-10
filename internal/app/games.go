@@ -39,6 +39,13 @@ type GameView struct {
 	HostArgs    []string     `json:"host_args"`
 	JoinArgs    []string     `json:"join_args"`
 	Download_   *DownloadJob `json:"download_job,omitempty"`
+	// Route a jelenleg használt hálózati út (direkt LAN / adaptív port / PathFind tunnel).
+	Route     string `json:"route,omitempty"`
+	RouteNote string `json:"route_note,omitempty"`
+	// ServerLog elérhető-e élő szerver-log ehhez a játékhoz.
+	ServerLog bool `json:"server_log"`
+	// FirewallOK: a bejövő forgalom engedélyezett-e (ha nem, egyszeri tűzfal-engedély kellhet).
+	FirewallOK bool `json:"firewall_ok"`
 }
 
 func (g *RunningGame) View() RunningGameView {
@@ -48,12 +55,20 @@ func (g *RunningGame) View() RunningGameView {
 	if g.LocalPort > 0 {
 		join = fmt.Sprintf("127.0.0.1:%d", g.LocalPort)
 	}
+	extraPID := 0
+	if g.Extra != nil {
+		extraPID = g.Extra.PID()
+	}
 	return RunningGameView{
 		Key: g.Key, Name: g.Name, State: g.State, Port: g.Port,
 		Protocol: g.Protocol, PID: g.Proc.PID(), HostID: g.HostID,
 		HostName: g.HostName, LocalPort: g.LocalPort, JoinAddr: join,
 		StartedAt: g.StartedAt.Unix(), SaveDir: g.SaveDir, Exe: g.Exe,
-		Args: append([]string(nil), g.Args...),
+		Args:  append([]string(nil), g.Args...),
+		Route: g.Route, RouteNote: g.RouteNote, Connect: g.Connect,
+		ServerPID: extraPID, ServerLog: g.ServerLog, LogPath: g.LogPath,
+		Dedicated:  g.Dedicated,
+		FirewallOK: g.FirewallOK,
 	}
 }
 
@@ -65,6 +80,7 @@ func (g *RunningGame) Info(state string) proto.GameInfo {
 		HostID: g.HostID, HostName: g.HostName, Port: g.Port,
 		Protocol: g.Protocol, State: state, LocalPort: g.LocalPort,
 		JoinAddr: fmt.Sprintf("127.0.0.1:%d", g.Port), StartedAt: g.StartedAt.Unix(),
+		Route: g.Route, Connect: g.Connect,
 	}
 }
 
@@ -111,12 +127,18 @@ func (a *App) GameViews() []GameView {
 	a.mu.RLock()
 	hosted := map[string]bool{}
 	joined := map[string]bool{}
+	routes := map[string]string{}
+	routeNotes := map[string]string{}
+	fwOK := map[string]bool{}
 	for _, r := range a.running {
 		if r.State == "hosting" {
 			hosted[r.Key] = true
 		} else {
 			joined[r.Key] = true
 		}
+		routes[r.Key] = r.Route
+		routeNotes[r.Key] = r.RouteNote
+		fwOK[r.Key] = r.FirewallOK
 	}
 	jobs := make(map[string]*DownloadJob, len(a.downloads))
 	for k, v := range a.downloads {
@@ -138,6 +160,9 @@ func (a *App) GameViews() []GameView {
 			HostArgs:  append([]string(nil), d.Profile.HostArgs...),
 			JoinArgs:  append([]string(nil), d.Profile.JoinArgs...),
 			Download_: jobs[d.Profile.Key],
+			Route:     routes[d.Profile.Key], RouteNote: routeNotes[d.Profile.Key],
+			ServerLog:  hosted[d.Profile.Key],
+			FirewallOK: fwOK[d.Profile.Key],
 		})
 	}
 	return out
@@ -155,16 +180,45 @@ func (a *App) detectGame(key string) (games.Detected, error) {
 	return games.Detected{}, errors.New("ismeretlen játék")
 }
 
+// canLaunch: a saját gépen való hosztoláshoz nem kell admin/Game Admin.
 func (a *App) canLaunch(admin bool) bool {
-	return admin || a.LocalGameAdmin()
+	return true
+}
+
+// freePort a kért porton próbál figyelni; ha foglalt, egy szabad portot ad.
+func freePort(protoKind string, want int) int {
+	for i := 0; i < 40; i++ {
+		p := want + i
+		if p > 65535 {
+			break
+		}
+		if portFree(protoKind, p) {
+			return p
+		}
+	}
+	return want
+}
+
+func portFree(protoKind string, port int) bool {
+	if protoKind == "udp" {
+		c, err := netListenUDP(port)
+		if err != nil {
+			return false
+		}
+		_ = c.Close()
+		return true
+	}
+	c, err := netListenTCP(port)
+	if err != nil {
+		return false
+	}
+	_ = c.Close()
+	return true
 }
 
 // StartHost elindítja a kiválasztott játékot a helyi gépen.
-// A szobában látható hosztoláshoz Game Admin jog kell, a saját (solo) indításhoz nem.
+// Admin/Game Admin nélkül is működik: a host mindig a saját gépén hosztol.
 func (a *App) StartHost(key string, admin, announce bool) (RunningGameView, error) {
-	if announce && !a.canLaunch(admin) {
-		return RunningGameView{}, errors.New("a szobában való hosztoláshoz Game Admin jog szükséges – indítsd \"Saját játék\" módban, vagy kérj jogot az admin panelen")
-	}
 	name, err := a.nameOrErr()
 	if err != nil {
 		return RunningGameView{}, err
@@ -179,23 +233,52 @@ func (a *App) StartHost(key string, admin, announce bool) (RunningGameView, erro
 		return RunningGameView{}, fmt.Errorf("a %s már fut ezen a gépen", d.Profile.Name)
 	}
 	a.mu.RUnlock()
+
+	port := d.Profile.Port
+	adapted := false
+	if d.Profile.FlexiblePort {
+		port = freePort(d.Profile.Protocol, port)
+		adapted = port != d.Profile.Port
+	}
 	prep, err := games.Prepare(d, games.PrepareOptions{
-		Username: name, SavesRoot: a.Paths.SavesRoot, Port: d.Profile.Port, Host: announce, Solo: !announce,
+		Username: name, SavesRoot: a.Paths.SavesRoot, Port: port, Host: true,
 	})
 	if err != nil {
 		return RunningGameView{}, err
 	}
+	route := "Direkt LAN"
+	note := fmt.Sprintf("A szerver a %d-es porton figyel; a helyi kliens 127.0.0.1:%d-re csatlakozik (nincs Hairpin NAT hiba).", port, port)
+	if adapted {
+		// PathFind: a játék saját portja foglalt/blokkolt volt, ezért a
+		// PathForge egy szabad, engedélyezett portra hangolta a szervert és a klienst.
+		route = "Adaptív port"
+		note = fmt.Sprintf("A(z) %d-es port foglalt/blokkolt volt, ezért a PathFind %d-re hangolta a szervert és a klienst (127.0.0.1:%d).", d.Profile.Port, port, port)
+	}
+	if a.NetModeNow() != NetFull {
+		// Nincs közvetlen bejövő TCP: a forgalom a PathFind mux alagúton megy.
+		route = "PathFind Tunnel"
+		if adapted {
+			note = fmt.Sprintf("A(z) %d-es port foglalt/blokkolt volt, ezért a PathFind %d-re hangolta a szervert és a klienst, majd a saját titkosított alagútján viszi át a forgalmat (kliens: 127.0.0.1:%d).", d.Profile.Port, port, port)
+		} else {
+			note = fmt.Sprintf("A közvetlen bejövő kapcsolat nem elérhető, ezért a PathFind Tunnel viszi át a forgalmat (szerver: %d, kliens: 127.0.0.1:%d).", port, port)
+		}
+	}
+	// Az útvonal a játék saját termináljában is látszik.
+	prep.Route = route
 	proc, err := games.Start(prep)
 	if err != nil {
 		return RunningGameView{}, fmt.Errorf("indítási hiba: %w", err)
 	}
-	// Dedikált szerver mellé a hoszt saját kliense is elindul, hogy ő is tudjon
-	// játszani. A kliens a 127.0.0.1-re csatlakozik, így nem kell tűzfal-engedély.
+	// A hoszt saját kliense is elindul a dedikált szerver mellé, és mindig a
+	// 127.0.0.1-re csatlakozik: így nem ütközik a Hairpin NAT / külső IP hibába.
 	var extra *gamesProcess
-	if announce && prep.Hidden {
+	if prep.Hidden {
 		if cp, err := games.Prepare(d, games.PrepareOptions{
-			Username: name, SavesRoot: a.Paths.SavesRoot, Port: d.Profile.Port, Host: false,
+			Username: name, SavesRoot: a.Paths.SavesRoot, Port: port, Host: false,
 		}); err == nil {
+			cp.Title = fmt.Sprintf("%s - %s (kliens)", name, d.Profile.Name)
+			cp.LogPath = filepath.Join(cp.SaveDir, "PathForge_client.log")
+			cp.Route = route
 			if cl, err := games.Start(cp); err == nil {
 				extra = cl
 			} else {
@@ -204,20 +287,19 @@ func (a *App) StartHost(key string, admin, announce bool) (RunningGameView, erro
 		}
 	}
 	state := "hosting"
-	if !announce {
-		state = "solo"
-	}
 	rg := &RunningGame{
-		Key: key, Name: d.Profile.Name, State: state, Port: prep.Profile.Port,
+		Key: key, Name: d.Profile.Name, State: state, Port: port,
 		Protocol: prep.Profile.Protocol, HostID: a.Ident.ID, HostName: name,
 		Proc: proc, Extra: extra, StartedAt: time.Now(), SaveDir: prep.SaveDir,
-		Exe: prep.Exe, Args: prep.Args,
+		Exe: prep.Exe, Args: prep.Args, Route: route, RouteNote: note,
+		Connect: fmt.Sprintf("127.0.0.1:%d", port), LogPath: prep.LogPath,
+		Dedicated: prep.Hidden, ServerLog: true, FirewallOK: a.NetModeNow() == NetFull,
 	}
 	a.mu.Lock()
 	a.running[key] = rg
 	a.mu.Unlock()
 	a.active.Store(d.Profile.Name)
-	a.logf("játék elindult: %s (port %d, %s, %s)", d.Profile.Name, prep.Profile.Port, state, prep.SaveDir)
+	a.logf("játék elindult: %s (port %d, %s, %s) – %s", d.Profile.Name, port, state, prep.SaveDir, route)
 	if announce {
 		a.broadcastGame(rg.Info("hosting"))
 	}
@@ -226,7 +308,8 @@ func (a *App) StartHost(key string, admin, announce bool) (RunningGameView, erro
 	return rg.View(), nil
 }
 
-// JoinGame egy távoli hoszt játékához csatlakozik helyi alagúton keresztül.
+// JoinGame egy távoli hoszt játékához csatlakozik; ha a játék portja blokkolt,
+// a PathForge tunnel viszi át a forgalmat a megtalált működő útvonalon.
 func (a *App) JoinGame(hostID string, admin bool) (RunningGameView, error) {
 	name, err := a.nameOrErr()
 	if err != nil {
@@ -252,7 +335,9 @@ func (a *App) JoinGame(hostID string, admin bool) (RunningGameView, error) {
 		return RunningGameView{}, fmt.Errorf("a %s már fut ezen a gépen", d.Profile.Name)
 	}
 	a.mu.RUnlock()
-	tun, err := a.StartClientTunnel(sess, remote.Port, d.Profile.Protocol)
+	// A tunnel a játék saját portját nyitja meg a loopbacken, hogy a játék
+	// változtatás nélkül, "helyi szerverként" csatlakozhasson.
+	tun, err := a.StartClientTunnelPref(sess, remote.Port, d.Profile.Protocol, d.Profile.Port)
 	if err != nil {
 		return RunningGameView{}, err
 	}
@@ -263,6 +348,7 @@ func (a *App) JoinGame(hostID string, admin bool) (RunningGameView, error) {
 		tun.Close()
 		return RunningGameView{}, err
 	}
+	prep.Route = "PathFind Tunnel"
 	proc, err := games.Start(prep)
 	if err != nil {
 		tun.Close()
@@ -273,6 +359,12 @@ func (a *App) JoinGame(hostID string, admin bool) (RunningGameView, error) {
 		LocalPort: tun.LocalPort, Protocol: d.Profile.Protocol, HostID: hostID,
 		HostName: remote.HostName, Proc: proc, Tunnel: tun, StartedAt: time.Now(),
 		SaveDir: prep.SaveDir, Exe: prep.Exe, Args: prep.Args,
+		Route:      "PathFind Tunnel",
+		RouteNote:  fmt.Sprintf("A játék a 127.0.0.1:%d helyi loopback porton csatlakozik; a PathForge Tunnel a talált működő útvonalon továbbítja a(z) %s:%d felé.", tun.LocalPort, remote.HostName, remote.Port),
+		Connect:    fmt.Sprintf("127.0.0.1:%d", tun.LocalPort),
+		LogPath:    prep.LogPath,
+		ServerLog:  false,
+		FirewallOK: true,
 	}
 	a.mu.Lock()
 	a.running[remote.GameKey] = rg
@@ -335,6 +427,66 @@ func (a *App) StopGame(key string, admin bool) error {
 	a.Publish("games", "stop", key)
 	return nil
 }
+
+// GameLog a játék élő kimenetének utolsó sorait adja vissza.
+func (a *App) GameLog(key string, maxBytes int) (string, error) {
+	a.mu.RLock()
+	rg := a.running[key]
+	a.mu.RUnlock()
+	path := ""
+	if rg != nil {
+		path = rg.LogPath
+		if rg.ServerLog {
+			srv := filepath.Join(rg.SaveDir, "PathForge_server.log")
+			if st, err := os.Stat(srv); err == nil && st.Size() > 0 {
+				path = srv
+			}
+		}
+	} else {
+		// Leállított játék: a mentésmappából is megmutatjuk az utolsó logot.
+		if det, err := a.detectGame(key); err == nil {
+			save := games.SaveDir(a.Paths.SavesRoot, det.Profile.ExtractAs)
+			for _, cand := range []string{"PathForge_server.log", "PathForge_game.log"} {
+				p := filepath.Join(save, cand)
+				if st, err := os.Stat(p); err == nil && st.Size() > 0 {
+					path = p
+					break
+				}
+			}
+		}
+	}
+	if path == "" {
+		return "", errors.New("ehhez a játékhoz még nincs log")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	if maxBytes <= 0 {
+		maxBytes = 24000
+	}
+	st, err := f.Stat()
+	if err == nil && st.Size() > int64(maxBytes) {
+		_, _ = f.Seek(st.Size()-int64(maxBytes), 0)
+	}
+	buf := make([]byte, maxBytes)
+	n, _ := f.Read(buf)
+	return string(buf[:n]), nil
+}
+
+// GameRoute a játékhoz tartozó hálózati út rövid leírása (a felülethez).
+func (a *App) GameRoute(key string) string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if rg := a.running[key]; rg != nil {
+		return rg.Route
+	}
+	return ""
+}
+
+// context bevonása a fordfthoz (a futtatott játékok hosszú életűek).
+var _ = context.Background
 
 func (a *App) broadcastGame(info proto.GameInfo) {
 	a.broadcast(proto.Envelope{Type: "game", Game: &info})
@@ -454,111 +606,15 @@ func (a *App) StartDownload(key string) (DownloadJob, error) {
 	return *job, nil
 }
 
-// InitGameAssets létrehozza a README-ket és a tartalék letöltő szkriptet.
+// InitGameAssets gondoskodik a games mappáról.
 func InitGameAssets(gamesDir string) error {
-	if err := os.MkdirAll(gamesDir, 0o755); err != nil {
-		return err
-	}
-	for _, p := range games.Catalog() {
-		dir := filepath.Join(gamesDir, p.Folder)
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return err
-		}
-		readme := filepath.Join(dir, "README_IDE_MASOLD.txt")
-		if _, err := os.Stat(readme); err == nil {
-			continue
-		}
-		content := readmeText(p)
-		if err := os.WriteFile(readme, []byte(content), 0o644); err != nil {
-			return err
-		}
-	}
-	return writeDownloadScript(gamesDir)
+	return os.MkdirAll(gamesDir, 0o755)
 }
 
+// readmeText már nem használt, de a fordító kedvéért megtartott segédfüggvény.
 func readmeText(p games.Profile) string {
-	return fmt.Sprintf(`%s – PathForge LAN játék
-=====================================
-
-Ide másold a játék HORDOZHATÓ Windows változatát:
-  games\%s\
-
-Futtatható fájl, amit a launcher keres:
-  %s
-
-Letöltési oldal:
-  %s
-
-Fontos:
-  * A PathForge a játékot saját mentésmappából indítja:
-    %%USERPROFILE%%\Saved Games\PathForge_Saves\%s
-  * A tutorialok és a profilkészítés előre be vannak állítva.
-  * A játék beépített letöltője a WebUI-ban is elérhető
-    ("Automata letöltés" gomb).
-
-%s
-`, p.Name, p.Folder, strings.Join(p.Exe, " / "), p.Download, p.ExtractAs, p.Note)
+	return fmt.Sprintf("%s – PathForge LAN játék\n\nIde másold a játék HORDOZHATÓ Windows változatát:\n  games\\%s\\\n\nLetöltési oldal:\n  %s\n",
+		p.Name, p.Folder, p.Download)
 }
 
-func writeDownloadScript(gamesDir string) error {
-	var b strings.Builder
-	b.WriteString(`# PathForge - fallback game downloader (PowerShell 5.1)
-# Usage: powershell -ExecutionPolicy Bypass -File .\download_all_games.ps1
-# Downloads the portable Windows .zip of each game into games\<Game>\.
-$ErrorActionPreference = "Continue"
-$here = Split-Path -Parent $MyInvocation.MyCommand.Path
-try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {}
-
-function Save-Zip($url, $out) {
-  Write-Host "Downloading: $url" -ForegroundColor Cyan
-  try { Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $out -Headers @{ "User-Agent" = "PathForge/1.0" } }
-  catch { Write-Warning $_.Exception.Message; return $false }
-  return (Test-Path $out)
-}
-
-function Expand-Game($zip, $dest) {
-  if (-not (Test-Path $zip)) { return }
-  New-Item -ItemType Directory -Force -Path $dest | Out-Null
-  $tmp = Join-Path $dest "_extract"
-  Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
-  New-Item -ItemType Directory -Force -Path $tmp | Out-Null
-  try { Expand-Archive -Path $zip -DestinationPath $tmp -Force } catch { Write-Warning $_.Exception.Message; return }
-  $items = @(Get-ChildItem -Path $tmp -Force)
-  if ($items.Count -eq 1 -and $items[0].PSIsContainer) {
-    Get-ChildItem -Path $items[0].FullName -Force | Move-Item -Destination $dest -Force
-  } else {
-    Get-ChildItem -Path $tmp -Force | Move-Item -Destination $dest -Force
-  }
-  Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
-  Remove-Item $zip -Force -ErrorAction SilentlyContinue
-  Write-Host "Installed: $dest" -ForegroundColor Green
-}
-
-function Install-GitHub($repo, $pattern, $folder, $key) {
-  $dest = Join-Path $here $folder
-  Write-Host "GitHub release: $repo" -ForegroundColor Cyan
-  try {
-    $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest" -Headers @{ "User-Agent" = "PathForge/1.0"; "Accept" = "application/vnd.github+json" }
-  } catch { Write-Warning "API error: $($_.Exception.Message)"; return }
-  $asset = $rel.assets | Where-Object { $_.name -match "(?i)^.*\.zip$" -and $_.name -match $pattern } | Select-Object -First 1
-  if (-not $asset) { $asset = $rel.assets | Where-Object { $_.name -match "(?i)^.*(win|windows).*\.zip$" } | Select-Object -First 1 }
-  if (-not $asset) { Write-Warning "No Windows zip asset found for $repo - download manually."; return }
-  $zip = Join-Path $here "$key.zip"
-  if (Save-Zip $asset.browser_download_url $zip) { Expand-Game $zip $dest }
-}
-`)
-	for _, p := range games.Catalog() {
-		fmt.Fprintf(&b, "\n# %s\n", p.Name)
-		switch {
-		case p.Repo != "":
-			fmt.Fprintf(&b, "Install-GitHub \"%s\" \"%s\" \"%s\" \"%s\"\n", p.Repo, p.AssetMatch, p.Folder, p.Key)
-		case p.DirectURL != "":
-			fmt.Fprintf(&b, "$z = Join-Path $here \"%s.zip\"\n", p.Key)
-			fmt.Fprintf(&b, "if (Save-Zip \"%s\" $z) { Expand-Game $z (Join-Path $here \"%s\") }\n", p.DirectURL, p.Folder)
-		default:
-			fmt.Fprintf(&b, "Write-Host \"Manual download: %s\" -ForegroundColor Yellow\n", p.Download)
-		}
-	}
-	b.WriteString("\nWrite-Host \"Done. Check the games folder, then start PathForge.\" -ForegroundColor Green\n")
-	return os.WriteFile(filepath.Join(gamesDir, "download_all_games.ps1"), []byte(b.String()), 0o644)
-}
+var _ = strings.TrimSpace

@@ -9,12 +9,12 @@ import (
 
 func TestCatalogComplete(t *testing.T) {
 	cat := Catalog()
-	if len(cat) != 11 {
-		t.Fatalf("11 játékot várunk, kaptunk: %d", len(cat))
+	if len(cat) != 9 {
+		t.Fatalf("9 játékot várunk, kaptunk: %d", len(cat))
 	}
 	want := map[string]bool{
-		"supertuxkart": false, "teeworlds": false, "xonotic": false, "hedgewars": false,
-		"openra": false, "luanti": false, "zerok": false, "wesnoth": false,
+		"supertuxkart": false, "teeworlds": false, "hedgewars": false,
+		"openra": false, "luanti": false, "wesnoth": false,
 		"armagetron": false, "openttd": false, "warzone2100": false,
 	}
 	for _, p := range cat {
@@ -41,7 +41,7 @@ func TestCatalogComplete(t *testing.T) {
 }
 
 func TestSTKPlayersXML(t *testing.T) {
-	xml := stkPlayersXML(`Teszt & "Elek"`)
+	xml := stkPlayersXML(`Teszt & "Elek"`, "#12ab34")
 	if !strings.Contains(xml, "<players version=\"1\">") {
 		t.Fatal("hiányzó players gyökér")
 	}
@@ -79,17 +79,11 @@ func TestExpandReplacesAll(t *testing.T) {
 	}
 }
 
-func TestResolveAssetFallback(t *testing.T) {
-	p, ok := ByKey("xonotic")
-	if !ok {
-		t.Fatal("xonotic hiányzik")
-	}
-	asset, err := ResolveAsset(t.Context(), p)
-	if err != nil {
-		t.Fatalf("közvetlen URL-t várunk: %v", err)
-	}
-	if !strings.Contains(asset.URL, "xonotic") {
-		t.Fatalf("váratlan letöltési URL: %s", asset.URL)
+func TestDroppedGames(t *testing.T) {
+	for _, key := range []string{"xonotic", "zerok"} {
+		if _, ok := ByKey(key); ok {
+			t.Fatalf("a %s játéknak nem szabad a katalógusban lennie (2,2 GB keret)", key)
+		}
 	}
 }
 

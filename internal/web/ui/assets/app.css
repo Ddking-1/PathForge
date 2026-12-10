@@ -244,6 +244,23 @@ input:focus, select:focus { border-color: rgba(53, 224, 176, .55); box-shadow: 0
 .tag-missing { color: var(--warn); font-size: .74rem; }
 .tag-ready { color: var(--ok); font-size: .74rem; }
 
+/* ---------- útvonal / PathFind tunnel / élő log ---------- */
+.route-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: .78rem; }
+.route-tag { padding: 2px 8px; border-radius: 999px; font-weight: 600; border: 1px solid transparent; }
+.route-tag.tag-lan { color: var(--ok); background: rgba(53, 224, 176, .1); border-color: rgba(53, 224, 176, .3); }
+.route-tag.tag-tunnel { color: var(--accent); background: rgba(96, 165, 250, .12); border-color: rgba(96, 165, 250, .35); }
+.route-note { color: var(--muted); }
+.fw-warn { font-size: .76rem; color: var(--warn); background: rgba(251, 191, 36, .08); border: 1px solid rgba(251, 191, 36, .3); border-radius: 8px; padding: 6px 9px; }
+.game-log-wrap { display: flex; flex-direction: column; gap: 4px; }
+.game-log-head { font-size: .76rem; color: var(--accent); font-weight: 600; }
+.game-log {
+  margin: 0; max-height: 180px; overflow-y: auto;
+  background: #0a0f16; color: #b7f7d8; border: 1px solid var(--line-soft);
+  border-radius: 8px; padding: 8px 10px;
+  font: 11px/1.35 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  white-space: pre-wrap; word-break: break-word;
+}
+
 /* ---------- chat ---------- */
 .chat-layout { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, .9fr); gap: 14px; align-items: start; }
 .chat-card { display: flex; flex-direction: column; min-height: 480px; }

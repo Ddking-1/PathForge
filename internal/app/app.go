@@ -144,7 +144,16 @@ type RunningGame struct {
 	SaveDir   string
 	Exe       string
 	Args      []string
-	stopped   bool
+	// Route a jelenleg használt hálózati út leírása (Direkt LAN / PathFind tunnel).
+	Route     string
+	RouteNote string
+	Connect   string
+	LogPath   string
+	ServerLog bool
+	Dedicated bool
+	// FirewallOK: a bejövő forgalom engedélyezett-e.
+	FirewallOK bool
+	stopped    bool
 }
 
 type App struct {
