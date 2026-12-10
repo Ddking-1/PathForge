@@ -14,7 +14,7 @@ Portable, zero-config LAN mesh: discovery, encrypted chat, file transfer, a game
 | --- | --- |
 | **Teljes csomag (9 játék + exe)** | [v1.0.8 Release](https://github.com/Ddking-1/PathForge/releases/tag/v1.0.8) – `PathForge_LAN_Pack_v1.0.8.zip` |
 | **Csak az exe** | ugyanott – `PathForge.exe` |
-| **Tükör (regisztráció nélkül)** | `MIRROR_LINK_PLACEHOLDER` |
+| **Tükör (regisztráció nélkül)** | [send.vis.ee letöltés](https://send.vis.ee/download/1cf5e5e4ff8ed83b/#jKyfT-n9CBJDSnssQh6bJA) – 20 napig / 3 letöltésig |
 | **GitHub automatikus tükör** | `https://ghproxy.net/https://github.com/Ddking-1/PathForge/releases/download/v1.0.8/PathForge_LAN_Pack_v1.0.8.zip` |
 
 ---
