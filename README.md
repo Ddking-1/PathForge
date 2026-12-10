@@ -8,14 +8,13 @@ Portable, zero-config LAN mesh: discovery, encrypted chat, file transfer, a game
 
 ---
 
-## Letöltés (v1.0.8)
+## Letöltés (v1.0.8.2)
 
 | Mit | Hol |
 | --- | --- |
-| **Teljes csomag (9 játék + exe)** | [v1.0.8 Release](https://github.com/Ddking-1/PathForge/releases/tag/v1.0.8) – `PathForge_LAN_Pack_v1.0.8.zip` |
-| **Csak az exe** | ugyanott – `PathForge.exe` |
-| **Tükör (regisztráció nélkül)** | [send.vis.ee letöltés](https://send.vis.ee/download/1cf5e5e4ff8ed83b/#jKyfT-n9CBJDSnssQh6bJA) – 20 napig / 3 letöltésig |
-| **GitHub automatikus tükör** | `https://ghproxy.net/https://github.com/Ddking-1/PathForge/releases/download/v1.0.8/PathForge_LAN_Pack_v1.0.8.zip` |
+| **Teljes csomag (9 játék + exe)** | [v1.0.8.2 Release](https://github.com/Ddking-1/PathForge/releases/tag/v1.0.8.2) - `PathForge_LAN_Pack_v1.0.8.2.zip` (1,22 GB, sha256: `413f5e2f...ad4428`) |
+| **Csak az exe** | ugyanott - `PathForge.exe` (11,2 MB) |
+| **Tükör (regisztráció nélkül)** | [ghproxy tükör](https://ghproxy.net/https://github.com/Ddking-1/PathForge/releases/download/v1.0.8.2/PathForge_LAN_Pack_v1.0.8.2.zip) |
 
 ---
 
@@ -24,6 +23,12 @@ Portable, zero-config LAN mesh: discovery, encrypted chat, file transfer, a game
 ### Mi ez?
 
 A PathForge egyetlen `PathForge.exe`, ami elindulás után megnyit egy helyi webes felületet (`http://127.0.0.1:8787`), és automatikusan megtalálja a hálózaton futó többi PathForge példányt. Nem kell szerver, portforward, regisztráció vagy jelszó – csak egy felhasználónév.
+
+### Új a v1.0.8.2-ben
+
+- **Egységes, játékon belüli szervernév** - minden hosztolt játék ugyanazon a néven jelenik meg a játék saját szerverlistájában / lobbyjában: `PathForge - <Felhasználónév>` (üres névnél `PathForge - Jatekos`). Érintett: Teeworlds, OpenTTD, Armagetron, Warzone 2100, SuperTuxKart, Luanti, OpenRA, Hedgewars, Battle for Wesnoth.
+- **Webes kártya** - minden játékkártyán látszik a "Játékon belüli szervernév" sor.
+- **Warzone 2100** - a helyi lobby-beállítás elkerüli a `HOST_NOT_ACCESSIBLE` hibát, a LAN hosztolás változatlanul működik.
 
 ### Új a v1.0.8-ban
 
